@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import dev.vis.ark.data.Prefs
 import dev.vis.ark.net.Net
 import org.json.JSONObject
@@ -20,13 +19,24 @@ class Tab(
     val id: Long,
     val private: Boolean,
     initialUrl: String,
-    var savedState: String? = null,
     val parentId: Long? = null,
     initialTitle: String = "",
 ) {
+    /** The live page. Null while the tab sleeps: a restored tab costs nothing until you switch to it. */
     var session: GeckoSession? = null
-    /** Latest session state from Gecko; turned into text only when the tab list is written to disk. */
-    @Volatile var liveState: GeckoSession.SessionState? = null
+        set(value) { field = value; asleep = value == null }
+
+    /** No live page behind this tab right now (restored but not opened yet, or put to sleep). */
+    var asleep by mutableStateOf(true)
+        private set
+
+    /**
+     * Back/forward history, scroll and form state, as Gecko last reported it. For a sleeping tab that isn't
+     * private this is null and the state waits on disk instead.
+     */
+    var state: GeckoSession.SessionState? = null
+    /** [state] has changed since it was last written to disk. */
+    var stateDirty = false
 
     var url by mutableStateOf(initialUrl)
     var title by mutableStateOf(initialTitle)
@@ -35,7 +45,8 @@ class Tab(
     var canBack by mutableStateOf(false)
     var canForward by mutableStateOf(false)
     var security by mutableStateOf<GeckoSession.ProgressDelegate.SecurityInformation?>(null)
-    var thumbnail by mutableStateOf<ImageBitmap?>(null)
+    /** Bumped when a new preview of this tab has been captured (the picture itself lives in SessionStore). */
+    var thumbVersion by mutableIntStateOf(0)
     var themeColor by mutableStateOf<Color?>(null)
     var iconUrl by mutableStateOf<String?>(null)
     var desktop by mutableStateOf(Prefs.desktopDefault)
@@ -49,7 +60,19 @@ class Tab(
     var offerTranslate by mutableStateOf(false)
     var fullscreen by mutableStateOf(false)
     var mediaRecording by mutableStateOf(false)
+    /** Reading mode is showing over the page. */
+    var reader by mutableStateOf(false)
+    /** The "tap what to hide" picker is up on the page. */
+    var picking by mutableStateOf(false)
     var lastUsed = System.currentTimeMillis()
+
+    /**
+     * The page has reported a real address since its session was created. Until then Gecko's own empty first
+     * document ("about:blank") must not replace the address the tab is on its way to.
+     */
+    var located = false
+    /** Opened by a page (a link with target=_blank, window.open), not by the user. */
+    var openedByPage = false
 
     /** The address whose load just failed (its error page is showing), and when Ark last retried one by itself. */
     var failedUri: String? = null
@@ -66,7 +89,7 @@ class Tab(
     private var pending: ((JSONObject) -> Unit)? = null
 
     val host: String get() = runCatching { Uri.parse(url).host }.getOrNull()?.removePrefix("www.") ?: ""
-    val displayTitle: String get() = title.ifBlank { host.ifBlank { url.ifBlank { "New tab" } } }
+    val displayTitle: String get() = title.ifBlank { host.ifBlank { url.takeIf { it.isNotBlank() && it != "about:blank" } ?: "New tab" } }
     val favicon: String? get() = iconUrl ?: host.takeIf { it.isNotBlank() }?.let { Net.faviconFor(it) }
     val isSecure get() = security?.isSecure == true
 
@@ -83,20 +106,41 @@ class Tab(
     fun onPortMessage(o: JSONObject) {
         when (o.optString("type")) {
             "meta" -> {
-                themeColor = parseRgb(o.optString("theme"))
+                themeColor = parseColor(o.optString("theme"))
                 o.optString("icon").takeIf { it.startsWith("http") }?.let { iconUrl = it }
             }
             "text" -> { pending?.invoke(o); pending = null }
             "warm" -> if (!private) Engine.warm(o.optString("url"))
             "login" -> Fire.loginSeen(this, runCatching { Uri.parse(o.optString("url")).host }.getOrNull() ?: host)
+            "reader" -> {
+                reader = o.optBoolean("on")
+                if (o.optBoolean("failed")) Browser.host?.snack("There's no article on this page to read")
+            }
+            "readerSize" -> Prefs.readerSize = o.optInt("size", 100).coerceIn(70, 180)
+            "picker" -> picking = o.optBoolean("on")
+            "hidden" -> Browser.elementHidden(this, o.optString("selector"))
         }
     }
 
-    private fun parseRgb(s: String): Color? {
-        val m = Regex("""rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)""").find(s) ?: return null
+    private val rgb = Regex("""rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)""")
+
+    /** A CSS colour as the page gave it: "#rgb", "#rrggbb", "#rrggbbaa" or the computed "rgb(…)" form. */
+    private fun parseColor(s: String): Color? {
+        val t = s.trim()
+        if (t.startsWith("#")) {
+            val h = t.drop(1)
+            val full = when (h.length) { 3, 4 -> h.map { "$it$it" }.joinToString(""); 6, 8 -> h; else -> return null }
+            val v = full.toLongOrNull(16) ?: return null
+            if (full.length == 8) {
+                if ((v and 0xFF) < 128) return null
+                return Color(((v shr 24) and 0xFF).toInt(), ((v shr 16) and 0xFF).toInt(), ((v shr 8) and 0xFF).toInt())
+            }
+            return Color(((v shr 16) and 0xFF).toInt(), ((v shr 8) and 0xFF).toInt(), (v and 0xFF).toInt())
+        }
+        val m = rgb.find(t) ?: return null
         val (r, g, b) = m.destructured
         val a = m.groupValues[4].toFloatOrNull() ?: 1f
         if (a < 0.5f) return null
-        return Color(r.toInt(), g.toInt(), b.toInt())
+        return Color(r.toInt().coerceIn(0, 255), g.toInt().coerceIn(0, 255), b.toInt().coerceIn(0, 255))
     }
 }

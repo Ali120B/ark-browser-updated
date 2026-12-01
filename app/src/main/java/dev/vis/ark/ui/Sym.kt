@@ -7,11 +7,13 @@ object Sym {
     const val Air = "\uEFD8" // air
     const val ArrowBack = "\uE5C4" // arrow_back
     const val ArrowForward = "\uE5C8" // arrow_forward
+    const val Block = "\uE14B" // block
     const val Bolt = "\uEA0B" // bolt
     const val CameraAlt = "\uE412" // photo_camera
     const val Check = "\uE668" // check
     const val Close = "\uE5CD" // close
     const val Code = "\uE86F" // code
+    const val Comment = "\uE0B9" // comment
     const val ContentCopy = "\uE14D" // content_copy
     const val ContentPaste = "\uE14F" // content_paste
     const val Delete = "\uE92E" // delete

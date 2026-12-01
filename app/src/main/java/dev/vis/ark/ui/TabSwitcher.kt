@@ -47,6 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -66,7 +70,10 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
     val cs = MaterialTheme.colorScheme
     var privateMode by rememberSaveable { mutableStateOf(Browser.current?.private == true) }
     var grid by rememberSaveable { mutableStateOf(false) }
-    val list = Browser.tabs.filter { it.private == privateMode }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val needle = query.trim()
+    val list = Browser.tabs.filter { it.private == privateMode && (!searching || needle.isEmpty() || it.title.contains(needle, true) || it.url.contains(needle, true)) }
 
     Box(
         Modifier
@@ -85,7 +92,7 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             // Header: Tabs / Private toggle group
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                     val normalCount = Browser.tabs.count { !it.private }
                     val privCount = Browser.tabs.count { it.private }
@@ -96,7 +103,19 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                         Text("Private · $privCount")
                     }
                 }
+                // Reopen the tab closed last (the full list is in History).
+                if (!privateMode && Browser.closed.isNotEmpty()) IconButton(onClick = { Browser.reopenLast(); onClose() }) { MIcon(Sym.History, "Reopen closed tab") }
+                IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { MIcon(if (searching) Sym.Close else Sym.Search, if (searching) "Stop searching tabs" else "Search tabs") }
                 IconButton(onClick = onSettings) { MIcon(Sym.Settings, "Settings") }
+            }
+            if (searching) {
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                androidx.compose.material3.OutlinedTextField(
+                    query, { query = it }, placeholder = { Text("Search open tabs") }, singleLine = true, shape = CircleShape,
+                    leadingIcon = { MIcon(Sym.Search, null) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).focusRequester(focus),
+                )
             }
 
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -107,10 +126,11 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                             contentAlignment = Alignment.Center,
                         ) { MIcon(Sym.Add, null, Modifier.size(56.dp), tint = cs.onPrimaryContainer) }
                         Spacer(Modifier.height(20.dp))
-                        Text(if (privateMode) "No private tabs" else "No open tabs", style = MaterialTheme.typography.headlineSmall)
-                        Text("Tap + to start browsing", color = cs.onSurfaceVariant)
+                        val nothingFound = searching && needle.isNotEmpty()
+                        Text(if (nothingFound) "No tab matches" else if (privateMode) "No private tabs" else "No open tabs", style = MaterialTheme.typography.headlineSmall)
+                        Text(if (nothingFound) "Try a word from its title or address" else "Tap + to start browsing", color = cs.onSurfaceVariant)
                     }
-                } else if (grid) {
+                } else if (grid || searching) {
                     LazyVerticalGrid(
                         GridCells.Adaptive(160.dp), contentPadding = PaddingValues(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -148,7 +168,7 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
 
             // Bottom bar: view mode · new tab · clear all (Arc's switcher layout)
             Row(
-                Modifier.fillMaxWidth().height(84.dp).padding(horizontal = 20.dp),
+                Modifier.fillMaxWidth().height(84.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -194,23 +214,34 @@ private fun TabCard(t: Tab, compact: Boolean, onOpen: () -> Unit, onCloseTab: ()
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 0.dp else 12.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Favicon(t.favicon, t.host, if (compact) 22.dp else 30.dp, container = cs.surfaceContainerHigh)
             Spacer(Modifier.width(10.dp))
             Text(
                 t.displayTitle, style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleLarge,
                 color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            if (compact) MIcon(Sym.Close, "Close", Modifier.size(20.dp).clip(CircleShape).clickable(onClick = onCloseTab), tint = cs.onSurfaceVariant)
+            // A sleeping tab: its page isn't loaded, it comes back when you open it.
+            if (t.asleep) MIcon(Sym.Bedtime, "Asleep", Modifier.padding(horizontal = 4.dp).size(if (compact) 15.dp else 18.dp), tint = cs.onSurfaceVariant)
+            if (compact) IconButton(onClick = onCloseTab, modifier = Modifier.size(48.dp)) { MIcon(Sym.Close, "Close tab", Modifier.size(20.dp), tint = cs.onSurfaceVariant) }
         }
         val shape = RoundedCornerShape(if (compact) 24.dp else 40.dp)
         Surface(
             onClick = onOpen, shape = shape, color = cs.surfaceContainerHigh,
             border = if (t.id == Browser.currentId) androidx.compose.foundation.BorderStroke(3.dp, cs.primary) else null,
-            modifier = Modifier.fillMaxWidth().aspectRatio(if (compact) 0.72f else 0.6f),
+            modifier = Modifier.fillMaxWidth().aspectRatio(if (compact) 0.72f else 0.6f).semantics {
+                contentDescription = "Open " + t.displayTitle
+                customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Close tab") { onCloseTab(); true })
+            },
         ) {
-            val thumb = t.thumbnail
-            if (thumb != null) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+            // Previews live on disk and are read in when a card comes into view; only a handful stay decoded.
+            val version = t.thumbVersion
+            var thumb by remember(t.id) { mutableStateOf(dev.vis.ark.data.SessionStore.cachedThumb(t.id)) }
+            androidx.compose.runtime.LaunchedEffect(t.id, version) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.vis.ark.data.SessionStore.loadThumb(t.id) }?.let { thumb = it }
+            }
+            val shown = thumb
+            if (shown != null) Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
             else Box(contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Favicon(t.favicon, t.host, if (compact) 56.dp else 88.dp, shape = MaterialShapes.Cookie9Sided.toShape(), container = cs.primaryContainer)

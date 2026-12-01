@@ -44,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
@@ -56,7 +55,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.graphics.scale
 import androidx.core.view.WindowCompat
 import dev.vis.ark.MainActivity
 import dev.vis.ark.browser.Browser
@@ -135,17 +133,16 @@ fun ArkRoot(activity: MainActivity) {
     LaunchedEffect(MainActivity.snack) {
         val s = MainActivity.snack ?: return@LaunchedEffect
         snackHost.currentSnackbarData?.dismiss()
-        // Compose's own durations (4 s, or 10 s with a button) linger far too long for quick notes like
-        // "Downloading…" or "Closed tab"; time them out ourselves: 2 s, or 3 s when there's a button to reach.
-        val res = kotlinx.coroutines.withTimeoutOrNull(if (s.action != null) 3000L else 2000L) {
-            snackHost.showSnackbar(s.message, s.action, withDismissAction = false, duration = SnackbarDuration.Indefinite)
-        }
+        // Material's short duration (4 s) for every note, with or without a button: the long one (10 s) lingers
+        // too much for "Closed tab". Going through SnackbarDuration also applies the system's accessibility
+        // timeout, for people who need longer to reach the button.
+        val res = snackHost.showSnackbar(s.message, s.action, withDismissAction = false, duration = SnackbarDuration.Short)
         if (res == SnackbarResult.ActionPerformed) s.onAction?.invoke()
         if (MainActivity.snack?.id == s.id) MainActivity.snack = null
     }
     LaunchedEffect(Downloads.active.size) { if (Downloads.active.isNotEmpty()) activity.askNotificationsOnce() }
 
-    val statusColor = if (tab != null && screen == Screen.None && !switcher) tab.themeColor ?: cs.surfaceContainer else cs.surface
+    val statusColor = if (tab != null && screen == Screen.None && !switcher && !tab.reader) tab.themeColor ?: cs.surfaceContainer else cs.surface
     SideEffect {
         val c = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         c.isAppearanceLightStatusBars = if (switcher || screen != Screen.None || tab == null) !dark else statusColor.luminance() > 0.5f
@@ -156,12 +153,19 @@ fun ArkRoot(activity: MainActivity) {
     fun captureThen(next: () -> Unit) {
         val gv = gecko; val t = Browser.current
         if (gv == null || t == null || gv.session == null) { next(); return }
+        // The tap that asked for the picture always goes through: once, and after 160 ms at the latest. A page
+        // that can't be captured (still blank, crashed, its compositor paused) never answers, and waiting on
+        // it is what made the tabs button and the tab swipe do nothing at all.
+        var done = false
+        fun go() { if (!done) { done = true; next() } }
+        gv.postDelayed({ go() }, 160)
         runCatching {
             gv.capturePixels().accept({ bmp: Bitmap? ->
-                if (bmp != null) t.thumbnail = bmp.scale((bmp.width * 0.45f).toInt().coerceAtLeast(1), (bmp.height * 0.45f).toInt().coerceAtLeast(1)).asImageBitmap()
-                next()
-            }, { next() })
-        }.onFailure { next() }
+                // Shrunk and written out off the main thread; only a few previews stay in memory.
+                if (bmp != null) dev.vis.ark.data.SessionStore.storeThumb(t.id, bmp, persist = !t.private && !Prefs.forget) { t.thumbVersion++ }
+                go()
+            }, { go() })
+        }.onFailure { go() }
     }
 
     fun openSwitcher() { dev.vis.ark.Perf.mark("switcherTap"); captureThen { switcher = true; dev.vis.ark.Perf.mark("switcherOpen") } }
@@ -187,6 +191,10 @@ fun ArkRoot(activity: MainActivity) {
                 }, { e -> Browser.host?.snack("Couldn't save PDF: ${e?.message}") })
             }
             MenuAction.Print -> { sheet = null; runCatching { t?.session?.printPageContent() }.onFailure { Browser.host?.snack("Printing isn't available") } }
+            MenuAction.Reader -> { sheet = null; t?.let { Browser.toggleReader(it, cs.surface.toArgb(), cs.onSurface.toArgb(), cs.primary.toArgb()) } }
+            MenuAction.Hide -> { sheet = null; t?.let { Browser.pickElement(it, cs.inverseSurface.toArgb(), cs.inverseOnSurface.toArgb(), cs.primary.toArgb(), cs.onPrimary.toArgb()) } }
+            MenuAction.Duplicate -> { sheet = null; t?.let { Browser.duplicate(it) } }
+            MenuAction.Reopen -> { sheet = null; Browser.reopenLast() }
         }
     }
 
@@ -198,6 +206,8 @@ fun ArkRoot(activity: MainActivity) {
             switcher -> switcher = false
             finding -> finding = false
             Browser.fullscreen -> t?.session?.exitFullScreen()
+            t != null && t.picking -> Browser.pickElement(t)
+            t != null && t.reader -> Browser.toggleReader(t, cs.surface.toArgb(), cs.onSurface.toArgb(), cs.primary.toArgb())
             // A page that failed to load with nowhere to go back to: Back returns to the address bar to fix it.
             t != null && t.failedUri != null && !t.canBack && !t.editOffered -> editFailed(t)
             t != null && t.canBack -> t.session?.goBack()
@@ -213,7 +223,7 @@ fun ArkRoot(activity: MainActivity) {
     val barPx = remember { mutableIntStateOf(0) }
     val hide = animateFloatAsState(
         if (collapsible && tab != null && Browser.barHidden && sheet == null && !finding && !switcher && screen == Screen.None) 1f else 0f,
-        tween(240, easing = FastOutSlowInEasing), label = "barHide",
+        MaterialTheme.motionScheme.defaultEffectsSpec(), label = "barHide",
     )
     LaunchedEffect(gecko, collapsible, barPx.intValue) {
         val gv = gecko ?: return@LaunchedEffect
@@ -276,7 +286,7 @@ fun ArkRoot(activity: MainActivity) {
                     if (refreshing) { kotlinx.coroutines.delay(450); if (!loading) refreshing = false }
                 }
                 LaunchedEffect(loading) { if (!loading) { kotlinx.coroutines.delay(250); refreshing = false } }
-                val shownPull = animateFloatAsState(if (refreshing) pullTrigger else pull, tween(if (pull > 0f) 0 else 220), label = "pull")
+                val shownPull = animateFloatAsState(if (refreshing) pullTrigger else pull, if (pull > 0f) androidx.compose.animation.core.snap() else MaterialTheme.motionScheme.fastEffectsSpec(), label = "pull")
                 if (tab != null && (shownPull.value > 1f || refreshing)) {
                     val progress = (shownPull.value / pullTrigger).coerceIn(0f, 1f)
                     Box(

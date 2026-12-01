@@ -11,6 +11,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -280,7 +283,7 @@ private fun Topics(topics: List<String>) {
 @Composable
 private fun InfoPill(value: String, label: String, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
-    Column(modifier.clip(RoundedCornerShape(22.dp)).background(cs.surfaceContainerHighest).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHighest).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
     }
@@ -353,14 +356,13 @@ fun TranslateContent(tab: Tab, onDone: () -> Unit) {
         ) { Text("Translate") }
         if (translated) OutlinedButton(onClick = { tab.session?.sessionTranslation?.restoreOriginalPage(); onDone() }, modifier = Modifier.height(56.dp)) { Text("Show original") }
     }
-    Text(
-        "Open with web translator",
-        color = cs.primary, style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp).clip(CircleShape).clickable {
+    androidx.compose.material3.TextButton(
+        onClick = {
             Browser.newTab("https://translate.google.com/translate?sl=auto&tl=$target&u=" + java.net.URLEncoder.encode(tab.url, "UTF-8"), tab.private)
             onDone()
-        }.padding(8.dp),
-    )
+        },
+        modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp),
+    ) { Text("Open with web translator") }
 }
 
 // ======================================================================= Site settings
@@ -433,7 +435,7 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
         SectionLabel("Permissions")
         if (perms.isEmpty()) Text("This site hasn't asked for any permissions.", color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
         perms.forEachIndexed { i, p ->
-            Surface(shape = segmentShape(i, perms.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+            Surface(shape = segmentShape(i, perms.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                 Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(permName(p.permission), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Switch(checked = p.value == PermissionDelegate.ContentPermission.VALUE_ALLOW, onCheckedChange = { on ->
@@ -456,6 +458,24 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
                 else Browser.push(Req.Confirm("Stop fireproofing $site?", "You'll be signed out of $site, and its data erased, the next time Ark closes.", "Remove") {
                     dev.vis.ark.data.Prefs.setFireproof(site, false)
                 })
+            }
+        }
+
+        if (!tab.private && site.isNotBlank()) {
+            @Suppress("UNUSED_VARIABLE") val changed = dev.vis.ark.data.Prefs.hiddenVersion.intValue
+            val hidden = dev.vis.ark.data.Prefs.hiddenFor(tab.host)
+            val rows = if (hidden.isEmpty()) 1 else 2
+            SectionLabel("This site")
+            ToggleRow(
+                "Keep $site awake", dev.vis.ark.data.Prefs.isAwake(site), 0, rows,
+                "Its tabs are never put to sleep, so it stays live in the background (chat, music, a dashboard). Uses more memory.",
+            ) { on -> dev.vis.ark.data.Prefs.setAwake(site, on) }
+            if (hidden.isNotEmpty()) ClickRow(
+                if (hidden.size == 1) "1 hidden element" else "${hidden.size} hidden elements", "Tap to show everything on ${tab.host} again", 1, rows,
+            ) {
+                dev.vis.ark.data.Prefs.clearHidden(tab.host); Engine.pushCurtain(); tab.session?.reload()
+                Browser.host?.snack("Showing everything on ${tab.host} again")
+                onDone()
             }
         }
 
@@ -491,7 +511,7 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
 @Composable
 private fun InfoBlock(icon: String, title: String, body: String, tint: androidx.compose.ui.graphics.Color, index: Int, count: Int) {
     val cs = MaterialTheme.colorScheme
-    Surface(shape = segmentShape(index, count), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+    Surface(shape = segmentShape(index, count), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
         Row(Modifier.padding(18.dp)) {
             MIcon(icon, null, tint = tint, modifier = Modifier.size(26.dp))
             Spacer(Modifier.width(16.dp))
@@ -507,15 +527,16 @@ private fun InfoBlock(icon: String, title: String, body: String, tint: androidx.
 fun ToggleRow(title: String, checked: Boolean, index: Int, count: Int, subtitle: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val cs = MaterialTheme.colorScheme
     Surface(
-        onClick = { if (enabled) onChange(!checked) }, shape = segmentShape(index, count), color = cs.surfaceContainerHighest,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
+        shape = segmentShape(index, count), color = cs.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).clip(segmentShape(index, count))
+            .toggleable(checked, enabled = enabled, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange),
     ) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = if (enabled) cs.onSurface else cs.onSurface.copy(alpha = 0.4f))
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = if (enabled) cs.onSurface else cs.onSurface.copy(alpha = 0.38f))
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (enabled) cs.onSurfaceVariant else cs.onSurfaceVariant.copy(alpha = 0.38f))
             }
-            Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
     }
 }
@@ -563,7 +584,7 @@ fun ContextMenuContent(tab: Tab, el: GeckoSession.ContentDelegate.ContextElement
             if (!el.linkText.isNullOrBlank()) add(Triple(Sym.ContentCopy, "Copy link text") { copy(el.linkText!!) })
         }
         rows.forEachIndexed { i, (icon, label, action) ->
-            Surface(onClick = { action(); onDone() }, shape = segmentShape(i, rows.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+            Surface(onClick = { action(); onDone() }, shape = segmentShape(i, rows.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     MIcon(icon, null, tint = cs.primary)
                     Spacer(Modifier.width(18.dp))
@@ -606,7 +627,7 @@ fun FindBar(tab: Tab, onClose: () -> Unit, modifier: Modifier = Modifier) {
                     cursorBrush = SolidColor(cs.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { step(false) }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Find in page" },
                 )
             }
             val r = result

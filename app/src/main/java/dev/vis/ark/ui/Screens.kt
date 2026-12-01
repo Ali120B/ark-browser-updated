@@ -8,6 +8,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -90,7 +95,7 @@ fun FullScreen(title: String, onBack: () -> Unit, actions: @Composable () -> Uni
             Spacer(Modifier.weight(1f))
             actions()
         }
-        Text(title, style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 12.dp))
+        Text(title, style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 12.dp).semantics { heading() })
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
@@ -261,6 +266,29 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
                 }
             }
 
+            item { SectionLabel("Tabs & speed") }
+            item {
+                ChoiceGroup("Put idle tabs to sleep", listOf("5 min", "30 min", "2 hours", "Never"), Prefs.sleepAfter, index = 0, count = 4) { Prefs.sleepAfter = it; Browser.sleepCheck() }
+            }
+            item {
+                SettingBlock("How sleeping works", 1, 4) {
+                    Text(
+                        "A sleeping tab keeps its place, history and scroll position but uses no memory or battery, and reloads when you open it. " +
+                            "Tabs playing audio or video, on a call, private tabs and sites you keep awake never sleep. Ark also sleeps tabs when the phone runs short of memory.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            item {
+                ChoiceGroup("Close tabs you haven't used for", listOf("Never", "A day", "A week", "A month"), Prefs.closeAfter, index = 2, count = 4) { Prefs.closeAfter = it; Browser.sleepCheck() }
+            }
+            item {
+                ToggleRow(
+                    "Connect ahead while typing", Prefs.preconnect, 3, 4,
+                    "Opens the connection to your search engine, and to a site whose address Ark recognises, before you press Go. Never in private tabs.",
+                ) { Prefs.preconnect = it }
+            }
+
             item { SectionLabel("Sites") }
             item { ToggleRow("JavaScript", Prefs.javascript, 0, 5) { Prefs.javascript = it; apply() } }
             item { ToggleRow("Always allow zoom", Prefs.forceZoom, 1, 5, "Pinch-zoom even when a site blocks it") { Prefs.forceZoom = it; apply() } }
@@ -328,7 +356,7 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
         text = {
             Column {
                 Search.engines.forEach { e ->
-                    Row(Modifier.fillMaxWidth().clip(CircleShape).clickable { Prefs.searchEngine = e.id; engineDialog = false }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clip(CircleShape).selectable(selected = Prefs.searchEngine == e.id, role = androidx.compose.ui.semantics.Role.RadioButton) { Prefs.searchEngine = e.id; engineDialog = false }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(Prefs.searchEngine == e.id, null); Spacer(Modifier.width(10.dp)); Text(e.name)
                     }
                 }
@@ -347,11 +375,11 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
             val showError = !ok && custom.length > 8
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 Engine.DOH.forEachIndexed { i, d ->
-                    Row(Modifier.fillMaxWidth().clip(CircleShape).clickable { Prefs.doh = i; Engine.applySettings(); dohDialog = false }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clip(CircleShape).selectable(selected = Prefs.doh == i && !editing, role = androidx.compose.ui.semantics.Role.RadioButton) { Prefs.doh = i; Engine.applySettings(); dohDialog = false }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(Prefs.doh == i && !editing, null); Spacer(Modifier.width(10.dp)); Text(d.name)
                     }
                 }
-                Row(Modifier.fillMaxWidth().clip(CircleShape).clickable { editing = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clip(CircleShape).selectable(selected = editing, role = androidx.compose.ui.semantics.Role.RadioButton) { editing = true }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(editing, null); Spacer(Modifier.width(10.dp)); Text("Custom")
                 }
                 if (editing) {
@@ -422,7 +450,7 @@ private fun FireOnDialog(onDone: () -> Unit) {
                     Text("Keep signed in to:", style = MaterialTheme.typography.titleSmall)
                     open.forEach { site ->
                         Row(
-                            Modifier.fillMaxWidth().clip(CircleShape).clickable { if (site in keep) keep.remove(site) else keep.add(site) },
+                            Modifier.fillMaxWidth().clip(CircleShape).toggleable(site in keep, role = androidx.compose.ui.semantics.Role.Checkbox) { if (it) keep.add(site) else keep.remove(site) }.heightIn(min = 48.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) { Checkbox(site in keep, null); Spacer(Modifier.width(8.dp)); Text(site) }
                     }
@@ -490,7 +518,7 @@ private fun ClearDataDialog(onDone: () -> Unit) {
         text = {
             Column {
                 labels.forEachIndexed { i, l ->
-                    Row(Modifier.fillMaxWidth().clip(CircleShape).clickable { checked[i] = !checked[i] }, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clip(CircleShape).toggleable(checked[i], role = androidx.compose.ui.semantics.Role.Checkbox) { checked[i] = it }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked[i], null); Spacer(Modifier.width(8.dp)); Text(l)
                     }
                 }
@@ -498,14 +526,15 @@ private fun ClearDataDialog(onDone: () -> Unit) {
         },
         confirmButton = {
             TextButton({
-                if (checked[0]) HistoryStore.clear()
+                if (checked[0]) { HistoryStore.clear(); Browser.forgetClosed() }
+                if (checked[2]) dev.vis.ark.net.Net.clearDisk()
                 var flags = 0L
                 if (checked[1]) flags = flags or StorageController.ClearFlags.COOKIES or StorageController.ClearFlags.DOM_STORAGES or StorageController.ClearFlags.AUTH_SESSIONS
                 if (checked[2]) flags = flags or StorageController.ClearFlags.ALL_CACHES
                 if (checked[3]) flags = flags or StorageController.ClearFlags.PERMISSIONS
                 if (flags != 0L) Engine.runtime.storageController.clearData(flags)
                 if (checked[4]) Downloads.clear()
-                if (checked[5]) { Browser.closeAll(false, undoable = false); Browser.closeAll(true, undoable = false) }
+                if (checked[5]) { Browser.closeAll(false, undoable = false); Browser.closeAll(true, undoable = false); Browser.forgetClosed() }
                 Browser.host?.snack("Browsing data cleared")
                 onDone()
             }) { Text("Clear") }
@@ -516,7 +545,7 @@ private fun ClearDataDialog(onDone: () -> Unit) {
 
 @Composable
 internal fun SettingBlock(title: String, index: Int, count: Int, content: @Composable () -> Unit) {
-    Surface(shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+    Surface(shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
@@ -546,7 +575,7 @@ internal fun ChoiceGroup(title: String, options: List<String>, selected: Int, en
 
 @Composable
 internal fun ClickRow(title: String, subtitle: String?, index: Int, count: Int, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+    Surface(onClick = onClick, shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -588,6 +617,25 @@ fun HistoryScreen(onBack: () -> Unit) {
                     leadingIcon = { MIcon(Sym.Search, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 )
             }
+            // Tabs you closed, newest first: tap one and it comes back with its back/forward history.
+            if (query.isBlank() && Browser.closed.isNotEmpty()) {
+                val shut = Browser.closed.take(8)
+                item(key = "closed") { SectionLabel("Recently closed tabs") }
+                itemsIndexed(shut, key = { _, c -> "c${c.id}" }) { i, c ->
+                    val host = android.net.Uri.parse(c.url).host?.removePrefix("www.") ?: ""
+                    Surface(onClick = { Browser.reopen(c); onBack() }, shape = segmentShape(i, shut.size), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                        Row(Modifier.heightIn(min = 72.dp).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Favicon(Net.faviconFor(host), host, 40.dp)
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(c.title.ifBlank { host }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(c.url, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            MIcon(Sym.History, "Reopen", tint = cs.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
             val groups = items.groupBy { Instant.ofEpochMilli(it.lastVisit).atZone(ZoneId.systemDefault()).toLocalDate() }
             groups.forEach { (day, list) ->
                 item(key = "d$day") {
@@ -600,8 +648,8 @@ fun HistoryScreen(onBack: () -> Unit) {
                 }
                 itemsIndexed(list, key = { _, h -> h.url }) { i, h ->
                     val host = android.net.Uri.parse(h.url).host?.removePrefix("www.") ?: ""
-                    Surface(onClick = { Browser.newTab(h.url); onBack() }, shape = segmentShape(i, list.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
-                        Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(onClick = { Browser.newTab(h.url); onBack() }, shape = segmentShape(i, list.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                        Row(Modifier.heightIn(min = 72.dp).padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Favicon(Net.faviconFor(host), host, 40.dp)
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
@@ -636,7 +684,7 @@ fun DownloadsScreen(activity: MainActivity, onBack: () -> Unit) {
             if (active.isNotEmpty()) {
                 item { SectionLabel("In progress") }
                 items(active, key = { "a" + it.key }) { (_, v) ->
-                    Surface(shape = RoundedCornerShape(26.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                    Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
                         Column(Modifier.padding(18.dp)) {
                             Text(v.first, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(10.dp))
@@ -648,7 +696,7 @@ fun DownloadsScreen(activity: MainActivity, onBack: () -> Unit) {
             }
             if (list.isNotEmpty()) item { SectionLabel("Files") }
             itemsIndexed(list, key = { _, d -> d.id }) { i, d ->
-                Surface(onClick = { Downloads.open(activity, d) }, shape = segmentShape(i, list.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+                Surface(onClick = { Downloads.open(activity, d) }, shape = segmentShape(i, list.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                     Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(44.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
                             MIcon(Sym.Description, null, tint = cs.onSecondaryContainer)
@@ -701,7 +749,7 @@ fun ExtensionsScreen(onBack: () -> Unit) {
                 item { SectionLabel("Installed") }
                 itemsIndexed(Engine.extensions, key = { _, e -> e.id }) { i, e ->
                     val md = e.metaData
-                    Surface(shape = segmentShape(i, Engine.extensions.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+                    Surface(shape = segmentShape(i, Engine.extensions.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                         Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             MIcon(Sym.Extension, null, tint = cs.primary)
                             Spacer(Modifier.width(14.dp))
@@ -723,7 +771,7 @@ fun ExtensionsScreen(onBack: () -> Unit) {
             item { SectionLabel("Recommended") }
             itemsIndexed(featured) { i, f ->
                 val installed = Engine.extensions.any { it.metaData.name.equals(f.name, true) }
-                Surface(shape = segmentShape(i, featured.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+                Surface(shape = segmentShape(i, featured.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                     Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(f.name, style = MaterialTheme.typography.titleMedium)

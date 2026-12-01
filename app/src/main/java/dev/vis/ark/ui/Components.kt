@@ -68,6 +68,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.sp
 import dev.vis.ark.net.Net
 import kotlinx.coroutines.launch
@@ -91,7 +93,7 @@ fun ArcSheet(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.5f))
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
                 .pointerInputTap(onDismiss)
         )
     }
@@ -134,7 +136,7 @@ fun ArcSheet(
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             Surface(
-                shape = RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp),
+                shape = RoundedCornerShape(topStart = 48.dp, topEnd = 48.dp),
                 color = color,
                 modifier = Modifier
                     .widthIn(max = 640.dp)
@@ -154,7 +156,7 @@ fun ArcSheet(
                     Modifier
                         .navigationBarsPadding()
                         .imePadding()
-                        .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 12.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp)
                 ) { content() }
             }
         }
@@ -176,9 +178,10 @@ fun Favicon(url: String?, host: String, size: Dp, modifier: Modifier = Modifier,
         } else {
             Text(
                 host.removePrefix("www.").firstOrNull()?.uppercase() ?: "•",
-                color = MaterialTheme.colorScheme.primary,
+                // The colour that belongs on this container (onPrimaryContainer on primaryContainer, and so on).
+                color = androidx.compose.material3.contentColorFor(container).let { if (it == Color.Unspecified) MaterialTheme.colorScheme.onSurface else it },
                 fontWeight = FontWeight.Bold,
-                fontSize = (size.value * 0.42f).sp,
+                fontSize = (size.value * 0.42f).coerceAtLeast(11f).sp,
             )
         }
     }
@@ -242,8 +245,8 @@ fun ConnectedTile(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val motion = MaterialTheme.motionScheme
-    val outer = 26.dp
-    val inner by animateDpAsState(if (pressed) 20.dp else 6.dp, motion.fastSpatialSpec(), label = "inner")
+    val outer = 28.dp
+    val inner by animateDpAsState(if (pressed) 16.dp else 8.dp, motion.fastSpatialSpec(), label = "inner")
     val first = index == 0
     val last = index == count - 1
     // Only the group's outside corners are round; in a multi-row grid the rows meet with tight corners.
@@ -270,7 +273,7 @@ fun ConnectedTile(
                 label,
                 style = style.copy(color = androidx.compose.material3.LocalContentColor.current, textAlign = TextAlign.Center),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
-                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
@@ -282,7 +285,7 @@ fun ConnectedRow(
     items: List<Triple<String, String, () -> Unit>>, modifier: Modifier = Modifier, height: Dp = 84.dp, selected: (Int) -> Boolean = { false },
     iconSize: Dp = 24.dp, container: Color = MaterialTheme.colorScheme.surfaceContainerHighest, topRow: Boolean = true, bottomRow: Boolean = true,
 ) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         items.forEachIndexed { i, (icon, label, action) ->
             ConnectedTile(i, items.size, icon, label, action, Modifier.weight(1f), selected(i), height, iconSize, container, topRow, bottomRow)
         }
@@ -292,7 +295,7 @@ fun ConnectedRow(
 /** Expressive segmented list group: first/last items get large corners, inner ones small. */
 @Composable
 fun SegmentedGroup(modifier: Modifier = Modifier, content: @Composable SegmentScope.() -> Unit) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val scope = SegmentScope()
         scope.content()
     }
@@ -302,7 +305,7 @@ class SegmentScope
 
 @Composable
 fun segmentShape(index: Int, count: Int): Shape {
-    val big = 26.dp; val small = 6.dp
+    val big = 28.dp; val small = 8.dp
     return RoundedCornerShape(
         topStart = if (index == 0) big else small, topEnd = if (index == 0) big else small,
         bottomStart = if (index == count - 1) big else small, bottomEnd = if (index == count - 1) big else small,
@@ -313,6 +316,6 @@ fun segmentShape(index: Int, count: Int): Shape {
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.padding(start = 8.dp, top = 22.dp, bottom = 10.dp)
+        modifier = modifier.padding(start = 8.dp, top = 22.dp, bottom = 10.dp).semantics { heading() }
     )
 }

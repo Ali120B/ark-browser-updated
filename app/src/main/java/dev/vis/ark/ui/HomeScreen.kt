@@ -16,6 +16,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -99,7 +107,8 @@ fun HomeScreen(activity: MainActivity, onSearch: () -> Unit) {
             .background(cs.surface)
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
-            .padding(horizontal = 20.dp)
+            .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))
+            .padding(horizontal = 16.dp)
     ) {
         Spacer(Modifier.height(28.dp))
         Text(
@@ -127,11 +136,11 @@ fun HomeScreen(activity: MainActivity, onSearch: () -> Unit) {
 
         // Search pill
         Surface(onClick = onSearch, shape = CircleShape, color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().height(64.dp)) {
-            Row(Modifier.padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = 22.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 MIcon(Sym.Search, null, tint = cs.onSurfaceVariant)
                 Spacer(Modifier.width(14.dp))
                 Text("Search or type a URL", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
-                MIcon(Sym.Mic, "Voice", tint = cs.onSurfaceVariant, modifier = Modifier.clip(CircleShape).clickable { activity.voice { Browser.open(it, inNewTab = true) } }.padding(6.dp))
+                androidx.compose.material3.IconButton(onClick = { activity.voice { Browser.open(it, inNewTab = true) } }) { MIcon(Sym.Mic, "Voice search", tint = cs.onSurfaceVariant) }
             }
         }
 
@@ -166,7 +175,7 @@ fun HomeScreen(activity: MainActivity, onSearch: () -> Unit) {
 
         Text(
             "Weather: Open-Meteo.com (CC BY 4.0) · Places: © OpenStreetMap contributors · Wikipedia (CC BY-SA) · Hacker News API · Engine: Mozilla GeckoView",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant.copy(alpha = 0.7f),
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             modifier = Modifier.padding(top = 28.dp, bottom = 36.dp),
         )
     }
@@ -206,22 +215,23 @@ private suspend fun currentLocation(ctx: Context): Location? = withContext(Dispa
     } else last
 }
 
-/** The last forecast shown and the settings it was for, so the card appears filled in when the home screen returns. */
-private var lastWeather: Pair<String, WeatherState>? = null
-
 @Composable
 private fun WeatherCard(activity: MainActivity) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
-    val wxKey = "${Prefs.weatherCity.trim()}|${Prefs.fahrenheit}"
-    var state by remember { mutableStateOf<WeatherState>(lastWeather?.takeIf { it.first == wxKey }?.second ?: WeatherState.Loading) }
+    // The last forecast shows at once (from memory, or from disk on a cold start) while a newer one is fetched.
+    val memo = "weather|${Prefs.weatherCity.trim()}|${Prefs.fahrenheit}"
+    var state by remember { mutableStateOf<WeatherState>(Net.peek<Net.Weather>(memo)?.let { WeatherState.Ready(it) } ?: WeatherState.Loading) }
     var reload by remember { mutableIntStateOf(0) }
     val hasPerm = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     LaunchedEffect(reload, Prefs.weatherCity, Prefs.fahrenheit) {
-        // Coming back to the home screen: keep showing the last forecast while it refreshes, no spinner.
-        if (state !is WeatherState.Ready || lastWeather?.first != wxKey) state = WeatherState.Loading
-        state = runCatching {
+        val shown = Net.peek<Net.Weather>(memo)
+        if (shown != null) {
+            state = WeatherState.Ready(shown)
+            if (reload == 0 && Net.fresh(memo, Net.WEATHER_AGE)) return@LaunchedEffect
+        } else state = WeatherState.Loading
+        val next = runCatching {
             val city = Prefs.weatherCity.trim()
             if (city.isNotEmpty()) {
                 val (lat, lon, name) = Net.geocode(city) ?: return@runCatching WeatherState.Error("Couldn't find \"$city\"")
@@ -233,7 +243,9 @@ private fun WeatherCard(activity: MainActivity) {
                 WeatherState.Ready(Net.weather(loc.latitude, loc.longitude, place, Prefs.fahrenheit))
             }
         }.getOrElse { WeatherState.Error("Weather unavailable (${it.message})") }
-        lastWeather = (state as? WeatherState.Ready)?.let { wxKey to it }
+        if (next is WeatherState.Ready) Net.remember(memo, next.w)
+        // A failed refresh keeps the forecast that's already on screen.
+        if (next is WeatherState.Ready || shown == null) state = next
     }
 
     SectionLabel("Weather")
@@ -290,7 +302,7 @@ private fun WeatherBody(w: Net.Weather) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(w.hours) { h ->
                 Column(
-                    Modifier.clip(RoundedCornerShape(22.dp)).background(cs.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 10.dp),
+                    Modifier.clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(formatTime(h.time, h24, compact = true), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
@@ -335,9 +347,14 @@ fun weatherEmoji(code: Int, day: Boolean) = when (code) {
 @Composable
 private fun WikiCards() {
     val cs = MaterialTheme.colorScheme
-    var feed by remember { mutableStateOf<Net.WikiFeed?>(Net.peek("wiki:${Prefs.wikiLang}:${java.time.LocalDate.now()}", Net.WIKI_TTL)) }
+    val memo = "wiki|${Prefs.wikiLang}|${java.time.LocalDate.now()}"
+    var feed by remember { mutableStateOf(Net.peek<Net.WikiFeed>(memo)) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(Prefs.wikiLang) { feed = runCatching { Net.wikipedia(Prefs.wikiLang) }.onFailure { failed = true }.getOrNull() }
+    LaunchedEffect(Prefs.wikiLang) {
+        Net.peek<Net.WikiFeed>(memo)?.let { feed = it }
+        if (Net.fresh(memo, Net.WIKI_AGE)) return@LaunchedEffect
+        runCatching { Net.wikipedia(Prefs.wikiLang) }.onSuccess { feed = Net.remember(memo, it) }.onFailure { if (feed == null) failed = true }
+    }
     val f = feed
     if (f == null) {
         if (!failed) { SectionLabel("Today on Wikipedia"); Card { Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() } } }
@@ -372,7 +389,7 @@ private fun WikiCards() {
         SectionLabel("Most read")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(f.mostRead) { a ->
-                Surface(onClick = { Browser.newTab(a.url) }, shape = RoundedCornerShape(26.dp), color = cs.surfaceContainerLow, modifier = Modifier.width(220.dp)) {
+                Surface(onClick = { Browser.newTab(a.url) }, shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerLow, modifier = Modifier.width(220.dp)) {
                     Column {
                         if (a.image != null) NetImage(a.image, Modifier.fillMaxWidth().height(110.dp))
                         Column(Modifier.padding(14.dp)) {
@@ -413,8 +430,12 @@ fun NetImage(url: String, modifier: Modifier) {
 @Composable
 private fun HackerNewsCard() {
     val cs = MaterialTheme.colorScheme
-    var stories by remember { mutableStateOf<List<Net.Story>?>(Net.peek("hn:8", Net.HN_TTL)) }
-    LaunchedEffect(Unit) { stories = runCatching { Net.hackerNews(8) }.getOrDefault(emptyList()) }
+    var stories by remember { mutableStateOf(Net.peek<List<Net.Story>>("hn")) }
+    LaunchedEffect(Unit) {
+        if (Net.fresh("hn", Net.NEWS_AGE)) return@LaunchedEffect
+        val fetched = runCatching { Net.hackerNews(8) }.getOrDefault(emptyList())
+        if (fetched.isNotEmpty()) stories = Net.remember("hn", fetched) else if (stories == null) stories = emptyList()
+    }
     SectionLabel("Hacker News")
     Card {
         val s = stories
@@ -422,17 +443,24 @@ private fun HackerNewsCard() {
         else Column(Modifier.padding(vertical = 8.dp)) {
             s.forEachIndexed { i, st ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { Browser.newTab(st.url) }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().clickable { Browser.newTab(st.url) }.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("${i + 1}", style = MaterialTheme.typography.titleLarge, color = cs.primary, fontWeight = FontWeight.Black, modifier = Modifier.width(34.dp))
                     Column(Modifier.weight(1f)) {
                         Text(st.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "${st.score} points · ${st.comments} comments · ${android.net.Uri.parse(st.url).host?.removePrefix("www.") ?: ""}",
+                            "${st.score} points · ${android.net.Uri.parse(st.url).host?.removePrefix("www.") ?: ""}",
                             style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
-                            modifier = Modifier.clickable { Browser.newTab("https://news.ycombinator.com/item?id=${st.id}") },
                         )
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = { Browser.newTab("https://news.ycombinator.com/item?id=${st.id}") },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        MIcon(Sym.Comment, "Comments", Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("${st.comments}", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -489,7 +517,14 @@ fun BlankHome(onSearch: () -> Unit) {
         activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
         onDispose { if (activity != null && before != null) activity.requestedOrientation = before }
     }
-    Box(Modifier.fillMaxSize().background(cs.surface), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.fillMaxSize().background(cs.surface).semantics(mergeDescendants = true) {
+            role = androidx.compose.ui.semantics.Role.Button
+            contentDescription = "Search or type an address"
+            onClick { onSearch(); true }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
         // The adaptive-icon foreground (artwork in the middle of a 108dp canvas), as a throwable toy.
         ThrowableLogo(onTap = onSearch)
     }

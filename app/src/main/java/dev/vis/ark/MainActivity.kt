@@ -125,17 +125,13 @@ class MainActivity : ComponentActivity(), Host {
         Perf.mark("onCreate")
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // All four are already up when the process was started normally (ArkApp); these are no-ops then.
         Prefs.init(this)
         HistoryStore.init(this)
-        Perf.mark("prefs")
+        dev.vis.ark.net.Net.init(this)
         Engine.init(this)
         Perf.mark("engine")
         Notifier.ensureChannels(this)
-        // Disk cache for Ark's own requests (favicons, home screen images and feeds), following each server's
-        // caching headers, so icons don't download again on every start. Opened off the main thread.
-        if (android.net.http.HttpResponseCache.getInstalled() == null) Thread({
-            runCatching { android.net.http.HttpResponseCache.install(File(cacheDir, "http"), 24L shl 20) }
-        }, "ark-httpcache").start()
         Engine.runtime.webNotificationDelegate = Notifier
         Engine.runtime.activityDelegate = org.mozilla.geckoview.GeckoRuntime.ActivityDelegate { pi ->
             val r = org.mozilla.geckoview.GeckoResult<Intent>()
@@ -195,12 +191,19 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onStart() {
         super.onStart()
+        Browser.onForeground()
         if (locked && !authInFlight) window.decorView.post { if (locked && !isFinishing) unlock() }
     }
 
     override fun onStop() {
         super.onStop()
-        Browser.saveNow(sync = true)
+        // Ark is off screen: the page in front stops drawing and running timers, tabs are saved, and the save
+        // is on disk before Android may freeze or kill the process. A system sheet the page asked for (file
+        // picker, passkey, print) leaves the page as it is.
+        if (!isChangingConfigurations) {
+            Browser.onBackground(keepActive = ownSheetOpen || authInFlight || inPip)
+            dev.vis.ark.data.SessionStore.flush()
+        }
         if (Prefs.appLock && !authInFlight && !ownSheetOpen && !isChangingConfigurations) locked = true
     }
 
@@ -276,7 +279,7 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onPause() {
         super.onPause()
-        Browser.saveNow(sync = false)
+        Browser.saveNow()
     }
 
     /** Whether Ark currently handles web links. Refreshed every time the app comes back to the foreground. */
@@ -285,7 +288,9 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onResume() {
         super.onResume()
-        isDefaultBrowser = checkDefaultBrowser()
+        // Asking the package manager who the default browser is costs a few milliseconds of the first frame;
+        // only Settings shows the answer, so it's looked up after the frame is out.
+        window.decorView.post { isDefaultBrowser = checkDefaultBrowser() }
         dev.vis.ark.update.Updater.init(this)
         dev.vis.ark.update.Updater.checkIfDue()
     }
@@ -307,17 +312,6 @@ class MainActivity : ComponentActivity(), Host {
             packageManager.resolveActivity(probe, android.content.pm.PackageManager.ResolveInfoFlags.of(android.content.pm.PackageManager.MATCH_DEFAULT_ONLY.toLong()))
         else @Suppress("DEPRECATION") packageManager.resolveActivity(probe, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
         return info?.activityInfo?.packageName == packageName
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        // The system is short of memory: unload background tabs (they restore when opened) before Android has to
-        // kill Ark's content processes or the app itself.
-        when {
-            level >= TRIM_MEMORY_BACKGROUND -> Browser.trimSessions(keep = 0)
-            level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL -> Browser.trimSessions(keep = 1)
-        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

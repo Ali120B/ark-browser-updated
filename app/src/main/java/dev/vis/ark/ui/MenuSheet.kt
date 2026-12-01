@@ -16,6 +16,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.ClipData
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,16 +52,11 @@ import dev.vis.ark.browser.Tab
 import dev.vis.ark.data.Prefs
 import kotlinx.coroutines.launch
 
-enum class MenuAction { EditUrl, Summarize, Find, Translate, SiteSettings, History, Downloads, Extensions, Settings, PrivateTab, HomeScreen, Pdf, Print }
+enum class MenuAction { EditUrl, Summarize, Find, Translate, SiteSettings, History, Downloads, Extensions, Settings, PrivateTab, HomeScreen, Pdf, Print, Reader, Hide, Duplicate, Reopen }
 
 @Composable
 fun MenuSheetContent(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: () -> Unit) {
-    // The menu is a fixed grid of tiles: follow the system text size, but only up to 1.15x, past that the
-    // labels can't fit their tiles any more (they also shrink to fit on their own).
-    val d = LocalDensity.current
-    androidx.compose.runtime.CompositionLocalProvider(
-        LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale.coerceAtMost(1.15f)),
-    ) { MenuSheetBody(tab, onAction, onDismiss) }
+    MenuSheetBody(tab, onAction, onDismiss)
 }
 
 @Composable
@@ -99,17 +96,28 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
                         autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = MaterialTheme.typography.titleLarge.fontSize),
                     )
                 }
-                IconButton(onClick = {
-                    tab?.let { t ->
-                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("URL", t.url))) }
-                        Browser.host?.snack("Link copied")
-                    }
-                }, enabled = tab != null) { MIcon(Sym.Link, "Copy link", Modifier.size(28.dp)) }
-                IconButton(onClick = {
-                    tab?.session?.let { if (tab.loading) it.stop() else it.reload() }; onDismiss()
-                }, enabled = tab != null) {
-                    MIcon(if (tab?.loading == true) Sym.Close else Sym.Refresh, "Reload", Modifier.size(28.dp))
-                }
+                // Tap copies the address; hold copies it without the tracking tags (utm_…, fbclid, gclid and the like).
+                HoldButton(
+                    enabled = tab != null,
+                    onClick = {
+                        tab?.let { t ->
+                            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("URL", t.url))) }
+                            Browser.host?.snack("Link copied")
+                        }
+                    },
+                    onHold = {
+                        tab?.let { t ->
+                            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("URL", dev.vis.ark.browser.Search.cleanLink(t.url)))) }
+                            Browser.host?.snack("Clean link copied")
+                        }
+                    },
+                ) { MIcon(Sym.Link, "Copy link (hold for a clean link)", Modifier.size(28.dp)) }
+                // Tap reloads (or stops); hold reloads from the site, ignoring everything cached.
+                HoldButton(
+                    enabled = tab != null,
+                    onClick = { tab?.let { t -> if (t.loading) t.session?.stop() else Browser.ensureSession(t).reload() }; onDismiss() },
+                    onHold = { tab?.let { Browser.hardReload(it); Browser.host?.snack("Reloading without the cache") }; onDismiss() },
+                ) { MIcon(if (tab?.loading == true) Sym.Close else Sym.Refresh, "Reload (hold to reload without the cache)", Modifier.size(28.dp)) }
             }
         }
 
@@ -149,8 +157,8 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
             Spacer(Modifier.width(4.dp))
             IconButton(onClick = { tab?.let { Browser.setZoom(it, it.zoom - 0.1f) } }, enabled = tab != null) { MIcon(Sym.Remove, "Zoom out", Modifier.size(26.dp)) }
         }
-        MenuRow(Sym.DesktopWindows, "Desktop Site", null, onClick = { tab?.let { Browser.setDesktop(it, !it.desktop) } }) {
-            Checkbox(checked = tab?.desktop == true, onCheckedChange = { c -> tab?.let { Browser.setDesktop(it, c) } }, enabled = tab != null)
+        MenuRow(Sym.DesktopWindows, "Desktop Site", null, onClick = { tab?.let { Browser.setDesktop(it, !it.desktop) } }, checked = tab?.desktop == true, enabled = tab != null) {
+            Checkbox(checked = tab?.desktop == true, onCheckedChange = null, enabled = tab != null)
         }
         MenuRow(Sym.Settings, "Site Settings", tab?.let { t ->
             buildString {
@@ -165,8 +173,7 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
             Modifier
                 .fillMaxWidth()
                 .onPlaced { fold = (it.positionInParent().y + it.size.height).roundToInt() }
-                .padding(top = 4.dp)
-                .height(40.dp)
+                .height(48.dp)
                 .clip(CircleShape)
                 .clickable { scope.launch { scroll.animateScrollTo(if (opened > 0.5f) 0 else scroll.maxValue) } },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
@@ -187,27 +194,65 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
                 Triple(Sym.Settings, "Settings") { onAction(MenuAction.Settings) },
             ), height = 70.dp, iconSize = 24.dp, container = cs.surfaceContainerHigh, bottomRow = false,
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(2.dp))
         ConnectedRow(
             listOf(
                 Triple(Sym.VisibilityOff, "Private") { onAction(MenuAction.PrivateTab) },
                 Triple(Sym.AddToHomeScreen, "Home") { onAction(MenuAction.HomeScreen) },
                 Triple(Sym.PictureAsPdf, "PDF") { onAction(MenuAction.Pdf) },
                 Triple(Sym.Print, "Print") { onAction(MenuAction.Print) },
-            ), height = 70.dp, iconSize = 24.dp, container = cs.surfaceContainerHigh, topRow = false,
+            ), height = 70.dp, iconSize = 24.dp, container = cs.surfaceContainerHigh, topRow = false, bottomRow = false,
+        )
+        Spacer(Modifier.height(2.dp))
+        ConnectedRow(
+            listOf(
+                Triple(if (tab?.reader == true) "*" + Sym.Description else Sym.Description, "Reader") { onAction(MenuAction.Reader) },
+                Triple(Sym.Block, "Hide") { onAction(MenuAction.Hide) },
+                Triple(Sym.ContentCopy, "Duplicate") { onAction(MenuAction.Duplicate) },
+                Triple(Sym.History, "Reopen") { onAction(MenuAction.Reopen) },
+            ),
+            selected = { it == 0 && tab?.reader == true }, height = 70.dp, iconSize = 24.dp, container = cs.surfaceContainerHigh, topRow = false,
         )
         Spacer(Modifier.height(8.dp))
     }
 }
 
+/** A round icon button that also answers to a long press. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun MenuRow(icon: String, title: String, subtitle: String?, onClick: (() -> Unit)?, trailing: (@Composable () -> Unit)? = null) {
+private fun HoldButton(enabled: Boolean, onClick: () -> Unit, onHold: () -> Unit, content: @Composable () -> Unit) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+            enabled = enabled,
+            onClick = onClick,
+            onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onHold() },
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
+        ) { content() }
+    }
+}
+
+@Composable
+private fun MenuRow(
+    icon: String, title: String, subtitle: String?, onClick: (() -> Unit)?, checked: Boolean? = null, enabled: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .clip(RoundedCornerShape(16.dp))
+            .then(
+                when {
+                    onClick == null -> Modifier
+                    checked != null -> Modifier.toggleable(checked, enabled = enabled, role = androidx.compose.ui.semantics.Role.Checkbox) { onClick() }
+                    else -> Modifier.clickable(enabled = enabled, onClick = onClick)
+                }
+            )
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -49,7 +49,8 @@ object Updater {
     fun init(c: Context) {
         if (::ctx.isInitialized) return
         ctx = c.applicationContext
-        File(ctx.cacheDir, "update").deleteRecursively()
+        val old = File(ctx.cacheDir, "update")
+        kotlin.concurrent.thread(name = "ark-update-clean") { runCatching { old.deleteRecursively() } }
     }
 
     val currentVersion: String get() = BuildConfig.VERSION_NAME

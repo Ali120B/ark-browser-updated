@@ -6,6 +6,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.AnimatedVisibility
 import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -107,7 +112,7 @@ fun BottomBar(
             }
         }
         Row(
-            Modifier.fillMaxWidth().height(82.dp).padding(horizontal = 26.dp),
+            Modifier.fillMaxWidth().height(82.dp).padding(horizontal = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -138,7 +143,13 @@ fun BottomBar(
                         }
                     }
                     .clip(CircleShape)
-                    .combinedClickable(onClick = onTabs, onLongClick = onTabsLong),
+                    .combinedClickable(onClickLabel = "Show tabs", onLongClickLabel = "Close this tab", onClick = onTabs, onLongClick = onTabsLong)
+                    .clearAndSetSemantics {
+                        role = androidx.compose.ui.semantics.Role.Button
+                        contentDescription = if (tabCount == 1) "Tabs, 1 open" else "Tabs, $tabCount open"
+                        onClick("Show tabs") { onTabs(); true }
+                        onLongClick("Close this tab") { onTabsLong(); true }
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 TabsGlyph(
@@ -151,10 +162,10 @@ fun BottomBar(
                 Modifier
                     .width(118.dp).height(58.dp)
                     .clip(CircleShape)
-                    .background(if (private) cs.tertiary.copy(alpha = 0.25f) else cs.surfaceContainerHighest)
-                    .combinedClickable(onClick = onNew, onLongClick = onNewLong),
+                    .background(if (private) cs.tertiary else cs.surfaceContainerHighest)
+                    .combinedClickable(onClickLabel = "New tab", onLongClickLabel = "New private tab", onClick = onNew, onLongClick = onNewLong),
                 contentAlignment = Alignment.Center,
-            ) { MIcon(Sym.Add, "New tab", Modifier.size(34.dp), tint = if (private) cs.onTertiaryContainer else cs.onSurface) }
+            ) { MIcon(Sym.Add, "New tab", Modifier.size(34.dp), tint = if (private) cs.onTertiary else cs.onSurface) }
 
             Box(
                 Modifier.size(60.dp).clip(CircleShape).combinedClickable(onClick = onMenu),

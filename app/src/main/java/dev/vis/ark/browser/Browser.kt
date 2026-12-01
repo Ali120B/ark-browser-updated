@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.vis.ark.data.HistoryStore
 import dev.vis.ark.data.Prefs
+import dev.vis.ark.data.SessionStore
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
@@ -93,8 +94,17 @@ object Browser {
     private val main = Handler(Looper.getMainLooper())
 
     val tabs = mutableStateListOf<Tab>()
-    var currentId by mutableStateOf<Long?>(null)
-    val current: Tab? get() = tabs.firstOrNull { it.id == currentId }
+    /** The tab in front. Held directly: it's read on every recomposition, so it mustn't be a search through [tabs]. */
+    var current by mutableStateOf<Tab?>(null)
+        private set
+    val currentId: Long? get() = current?.id
+
+    /** A tab that was closed and can still come back, with its back/forward history. */
+    class Closed(val id: Long, val url: String, val title: String, val desktop: Boolean, val at: Long, val private: Boolean = false, var state: GeckoSession.SessionState? = null)
+    /** Recently closed tabs, newest first (never private ones). */
+    val closed = mutableStateListOf<Closed>()
+    private const val CLOSED_MAX = 25
+    private const val BLANK = "about:blank"
 
     /**
      * Saved logins for the sign-in field that has focus, shown as a bar above the keyboard (not a dialog, so the
@@ -158,7 +168,12 @@ object Browser {
         if (initialized) return
         initialized = true
         app = ctx.applicationContext
-        if (Prefs.restoreTabs && !Prefs.forget) restore()
+        SessionStore.init(app)
+        if (Prefs.restoreTabs && !Prefs.forget) restore() else {
+            if (Prefs.getString("tabs") != null) Prefs.putString("tabs", null)
+            legacyFile.let { f -> if (f.exists()) f.delete() }
+            SessionStore.wipe()
+        }
     }
 
     fun push(r: Req) { main.post { prompts.add(r) } }
@@ -184,75 +199,135 @@ object Browser {
         val t = Tab(nextId++, private, url ?: "", parentId = parent?.id)
         val idx = parent?.let { tabs.indexOf(it) }?.takeIf { it >= 0 }
         if (idx != null) tabs.add(idx + 1, t) else tabs.add(t)
-        if (url != null) ensureSession(t).loadUri(url)
+        if (private && url != null) dev.vis.ark.net.Net.keepOffDisk(hostOf(url))
+        // ensureSession starts the load itself. (It used to be started here a second time as well, so every
+        // new tab began loading, was cancelled, and began again.)
+        if (url != null) ensureSession(t)
         if (select) select(t)
         save()
         return t
     }
+
+    private fun parseState(raw: String?): GeckoSession.SessionState? =
+        raw?.let { runCatching { GeckoSession.SessionState.fromString(it) }.getOrNull() }
+
+    /**
+     * Whether [st] is worth restoring for a tab that should be showing [want]. Gecko reports a state as soon
+     * as a session exists, when its history is still only the empty first document; restoring one of those
+     * (after Ark was closed mid-load) is how a tab came back as about:blank.
+     */
+    private fun usable(st: GeckoSession.SessionState, want: String): Boolean = runCatching {
+        if (st.size == 0) return false
+        val at = st.getOrNull(st.currentIndex)?.uri ?: return false
+        !(at == BLANK && want.isNotBlank() && want != BLANK)
+    }.getOrDefault(false)
 
     fun ensureSession(t: Tab): GeckoSession {
         t.session?.let { return it }
         val s = createSession(t)
         s.open(Engine.runtime)
         t.session = s
-        val live = t.liveState
-        val state = t.savedState
-        if (live != null || state != null) {
-            runCatching { s.restoreState(live ?: GeckoSession.SessionState.fromString(state) ?: error("bad state")) }
-                .onFailure { if (t.url.isNotBlank()) s.loadUri(t.url) }
-        } else if (t.url.isNotBlank() && t.progress == 0) {
-            s.loadUri(t.url)
+        t.located = false
+        val want = t.url
+        val st = (t.state ?: if (!t.private) parseState(SessionStore.readState(t.id)) else null)?.takeIf { usable(it, want) }
+        if (st != null) {
+            t.state = st
+            val restored = runCatching { s.restoreState(st) }.isSuccess
+            if (!restored && want.isNotBlank()) s.loadUri(want)
+            // A restore that quietly does nothing would leave an empty page: fall back to loading the address.
+            else main.postDelayed({ if (t.session === s && s.isOpen && !t.located && !t.loading && t.url.isNotBlank()) s.loadUri(t.url) }, 3_000)
+        } else {
+            t.state = null
+            if (want.isNotBlank()) s.loadUri(want)
         }
         return s
     }
 
+    /**
+     * Puts [s] in front once it is open. A session handed to Gecko for a page-opened tab opens a moment
+     * later; this used to be checked once, 60 ms on, and a session that took longer stayed detached from
+     * the screen for good (a blank page that nothing could wake).
+     */
+    private fun whenOpen(t: Tab, s: GeckoSession, tries: Int = 0) {
+        if (t.session !== s || current !== t) return
+        if (s.isOpen) {
+            s.setActive(true)
+            s.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+            if (tries > 0) viewEpoch++
+        } else if (tries < 150) main.postDelayed({ whenOpen(t, s, tries + 1) }, 20)
+    }
+
     fun select(t: Tab?) {
         val old = current
-        if (old != null && old !== t) old.session?.takeIf { it.isOpen }?.let { it.setActive(false); it.setFocused(false) }
-        currentId = t?.id
+        if (old != null && old !== t) old.session?.takeIf { it.isOpen }?.let {
+            it.setActive(false); it.setFocused(false); it.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
+        }
+        current = t
         showBar()
         if (t != null) {
             t.lastUsed = System.currentTimeMillis()
-            val s = ensureSession(t)
-            if (s.isOpen) s.setActive(true)
-            else main.postDelayed({ if (s.isOpen && currentId == t.id) { s.setActive(true); viewEpoch++ } }, 60)
+            whenOpen(t, ensureSession(t))
         }
         viewEpoch++
         save()
-        main.post { trimSessions() }
     }
 
-    // ---------------------------------------------------------------- unloading background tabs
+    /** Remembers a closed tab so it can be reopened; private tabs and pages that aren't websites aren't kept. */
+    private fun archive(t: Tab): Closed? {
+        SessionStore.dropThumb(t.id)
+        if (t.url.isBlank() || t.url == BLANK) { SessionStore.deleteState(t.id); return null }
+        val c = Closed(t.id, t.url, t.title, t.desktop, System.currentTimeMillis(), t.private, t.state)
+        if (t.private || !t.url.startsWith("http")) { SessionStore.deleteState(t.id); return c }
+        if (!Prefs.forget && t.stateDirty) t.state?.let { SessionStore.writeState(t.id, it.toString()) }
+        closed.add(0, c)
+        while (closed.size > CLOSED_MAX) SessionStore.deleteState(closed.removeAt(closed.lastIndex).id)
+        saveClosed()
+        return c
+    }
 
-    /** Background tabs that keep a live engine session; older ones are unloaded and come back from saved state. */
-    private const val LIVE_BACKGROUND_TABS = 5
+    /** Brings a closed tab back where it was, with its history. */
+    fun reopen(c: Closed, at: Int = tabs.size, select: Boolean = true): Tab {
+        if (closed.remove(c)) saveClosed()
+        val t = Tab(nextId++, c.private, c.url, initialTitle = c.title)
+        t.desktop = c.desktop
+        t.state = c.state ?: if (!c.private) parseState(SessionStore.readState(c.id)) else null
+        t.stateDirty = t.state != null
+        SessionStore.deleteState(c.id)
+        tabs.add(at.coerceIn(0, tabs.size), t)
+        if (select) select(t)
+        save()
+        return t
+    }
 
-    private fun unloadable(t: Tab) = t.session != null && t.id != currentId && t.liveState != null &&
-        !Media.holds(t) && !t.mediaRecording && !t.fullscreen && !t.loading
+    fun reopenLast() { closed.firstOrNull()?.let { reopen(it) } }
 
-    /**
-     * Each open page costs a content process' worth of memory. Like Firefox and Chrome, Ark keeps only the most
-     * recently used background tabs live ([keep] of them); the rest give back their memory and restore from their
-     * saved state (history, scroll position, form text) the moment they're opened again. Tabs playing or recording
-     * media, in fullscreen, or still loading are never unloaded.
-     */
-    fun trimSessions(keep: Int = LIVE_BACKGROUND_TABS) {
-        tabs.filter(::unloadable).sortedByDescending { it.lastUsed }.drop(keep).forEach { t ->
-            val s = t.session ?: return@forEach
-            t.session = null
-            t.port = null
-            runCatching { s.close() }
-        }
+    fun forgetClosed() {
+        closed.forEach { SessionStore.deleteState(it.id) }
+        closed.clear()
+        saveClosed()
+    }
+
+    /** A second tab on the same page, with the same back/forward history. */
+    fun duplicate(t: Tab): Tab {
+        val n = Tab(nextId++, t.private, t.url, initialTitle = t.title)
+        n.desktop = t.desktop
+        n.state = (t.state ?: if (!t.private) parseState(SessionStore.readState(t.id)) else null)?.let { GeckoSession.SessionState(it) }
+        n.stateDirty = n.state != null
+        tabs.add((tabs.indexOf(t) + 1).coerceIn(0, tabs.size), n)
+        select(n)
+        save()
+        return n
     }
 
     fun close(t: Tab, undoable: Boolean = true) {
         val idx = tabs.indexOf(t)
         if (idx < 0) return
-        val wasCurrent = t.id == currentId
+        val wasCurrent = t === current
         tabs.removeAt(idx)
-        val url = t.url; val title = t.title; val priv = t.private
+        val title = t.title; val priv = t.private
         Media.tabClosed(t)
-        t.session?.close(); t.session = null
+        val entry = archive(t)
+        t.session?.close(); t.session = null; t.port = null
         if (wasCurrent) {
             val parent = tabs.firstOrNull { it.id == t.parentId && it.private == priv }
             val sameKind = tabs.filter { it.private == priv }
@@ -260,21 +335,23 @@ object Browser {
             select(next)
         }
         save()
-        if (undoable && url.isNotBlank()) host?.snack("Closed ${title.ifBlank { url }.take(32)}", "Undo") {
-            val r = Tab(nextId++, priv, url, initialTitle = title)
-            tabs.add(idx.coerceAtMost(tabs.size), r); select(r)
-        }
+        if (undoable && entry != null) host?.snack("Closed ${title.ifBlank { entry.url }.take(32)}", "Undo") { reopen(entry, idx) }
     }
 
     fun closeAll(private: Boolean, undoable: Boolean = true) {
         val gone = tabs.filter { it.private == private }
-        gone.forEach { it.session?.close(); tabs.remove(it) }
-        if (current == null) currentId = null
+        val entries = gone.mapNotNull { t ->
+            Media.tabClosed(t)
+            val c = archive(t)
+            t.session?.close(); t.session = null; t.port = null
+            tabs.remove(t)
+            c
+        }
+        if (current !in tabs) current = null
         viewEpoch++
         save()
-        val back = gone.filter { it.url.isNotBlank() }
-        if (undoable && back.isNotEmpty()) host?.snack(if (gone.size == 1) "Closed 1 tab" else "Closed ${gone.size} tabs", "Undo") {
-            back.forEach { tabs.add(Tab(nextId++, it.private, it.url, initialTitle = it.title).also { n -> n.desktop = it.desktop }) }
+        if (undoable && entries.isNotEmpty()) host?.snack(if (gone.size == 1) "Closed 1 tab" else "Closed ${gone.size} tabs", "Undo") {
+            entries.forEach { reopen(it, select = false) }
             select(tabs.lastOrNull { it.private == private })
         }
     }
@@ -283,13 +360,14 @@ object Browser {
     fun wipeTabs() {
         tabs.forEach { runCatching { it.session?.close() } }
         tabs.clear()
+        closed.clear()
         prompts.clear()
-        currentId = null
+        current = null
         main.removeCallbacks(saver)
-        writeGen++
-        Prefs.putString("tabs", null)
-        val f = tabsFile
-        io.execute { f.delete() }
+        lastIndex = null
+        SessionStore.wipe()
+        if (Prefs.getString("tabs") != null) Prefs.putString("tabs", null)
+        legacyFile.let { f -> if (f.exists()) f.delete() }
         viewEpoch++
     }
 
@@ -298,7 +376,7 @@ object Browser {
         val url = Search.resolve(input)
         val cur = current
         if (inNewTab || cur == null || cur.private != private) newTab(url, private)
-        else { ensureSession(cur).loadUri(url); cur.url = url }
+        else { cur.lastUsed = System.currentTimeMillis(); ensureSession(cur).loadUri(url); cur.url = url }
     }
 
     fun setDesktop(t: Tab, on: Boolean) {
@@ -323,76 +401,255 @@ object Browser {
         t.send(JSONObject().put("type", "zoom").put("value", v.toDouble()))
     }
 
-    // ---------------------------------------------------------------- persistence
+    /** Reload ignoring everything cached for the page (long-press on reload). */
+    fun hardReload(t: Tab) { ensureSession(t).reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE) }
 
-    private val saver = Runnable { saveNow(sync = false) }
-    fun save() { main.removeCallbacks(saver); main.postDelayed(saver, 700) }
+    // ---------------------------------------------------------------- reading mode, hiding elements
 
-    /**
-     * The open tabs live in their own file (not the settings file: every settings change would rewrite them,
-     * and they were read in full on every start). Serializing session state (history, scroll, form data) is
-     * the slow part, so routine saves do it on [io]; leaving the app writes synchronously so nothing is lost.
-     */
-    private val io = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "ark-tabs").apply { priority = Thread.MIN_PRIORITY + 1 } }
-    private val tabsFile by lazy { java.io.File(app.filesDir, "tabs.json") }
-    @Volatile private var writeGen = 0L
-
-    private class Saved(val id: Long, val url: String, val title: String, val desktop: Boolean, val state: GeckoSession.SessionState?, val text: String?)
-
-    fun saveNow(sync: Boolean = true) {
-        if (!initialized) return
-        main.removeCallbacks(saver)
-        val gen = ++writeGen
-        if (Prefs.forget) { val f = tabsFile; io.execute { f.delete() }; return }
-        val snap = tabs.filter { !it.private && it.url.isNotBlank() }.map { Saved(it.id, it.url, it.title, it.desktop, it.liveState, it.savedState) }
-        val cur = currentId ?: -1
-        val write = Runnable {
-            if (gen != writeGen) return@Runnable // a newer save is queued
-            runCatching {
-                val arr = JSONArray()
-                snap.forEach {
-                    val state = it.state?.toString() ?: it.text
-                    arr.put(JSONObject().put("id", it.id).put("url", it.url).put("title", it.title).put("state", state ?: JSONObject.NULL).put("desktop", it.desktop))
-                }
-                val tmp = java.io.File(tabsFile.parentFile, "tabs.json.tmp")
-                tmp.writeText(JSONObject().put("tabs", arr).put("current", cur).toString())
-                if (!tmp.renameTo(tabsFile)) { tabsFile.delete(); tmp.renameTo(tabsFile) }
-            }
-        }
-        if (sync) runCatching { io.submit(write).get(2, java.util.concurrent.TimeUnit.SECONDS) } else io.execute(write)
+    /** Reading mode: the article alone, in the app's own colours. [bg], [fg] and [accent] are ARGB. */
+    fun toggleReader(t: Tab, bg: Int, fg: Int, accent: Int) {
+        if (t.port == null) { host?.snack("Reading mode isn't available on this page"); return }
+        fun css(c: Int) = String.format("#%06x", c and 0xFFFFFF)
+        t.send(JSONObject().put("type", "reader").put("bg", css(bg)).put("fg", css(fg)).put("accent", css(accent)).put("size", Prefs.readerSize))
     }
 
-    private var prefetched: java.util.concurrent.Future<String?>? = null
+    /** Starts (or cancels) picking an element of the page to hide for good. */
+    fun pickElement(t: Tab, bar: Int? = null, onBar: Int? = null, accent: Int? = null, onAccent: Int? = null) {
+        if (t.port == null) { host?.snack("Can't hide things on this page"); return }
+        fun css(c: Int) = String.format("#%06x", c and 0xFFFFFF)
+        val m = JSONObject().put("type", "pick")
+        // The picker's bar uses Ark's own colour scheme, like the snackbar it resembles.
+        if (bar != null && onBar != null && accent != null && onAccent != null) m.put("bar", css(bar)).put("onBar", css(onBar)).put("accent", css(accent)).put("onAccent", css(onAccent))
+        t.send(m)
+    }
 
-    /** Called as the process starts: reads the saved tabs on [io] while the engine starts up on the main thread. */
-    fun prefetch(ctx: Context) {
-        if (prefetched != null || initialized) return
-        val f = java.io.File(ctx.filesDir, "tabs.json")
-        prefetched = io.submit<String?> { runCatching { f.readText() }.getOrNull() }
+    /** The page reports that the user hid [selector]; remember it for the site (not in private tabs). */
+    fun elementHidden(t: Tab, selector: String) {
+        val h = t.host
+        if (h.isBlank() || selector.isBlank()) return
+        if (t.private) { host?.snack("Hidden until this page reloads"); return }
+        Prefs.addHidden(h, selector)
+        Engine.pushCurtain()
+        host?.snack("Hidden on $h from now on", "Undo") {
+            Prefs.removeHidden(h, selector); Engine.pushCurtain(); t.session?.reload()
+        }
+    }
+
+    // ---------------------------------------------------------------- sleeping tabs
+
+    private const val MINUTE = 60_000L
+    /** Settings › Tabs › "Put tabs to sleep": after 5 minutes, 30 minutes, 2 hours, or never. */
+    private fun sleepAfter(): Long = when (Prefs.sleepAfter) { 0 -> 5 * MINUTE; 1 -> 30 * MINUTE; 2 -> 120 * MINUTE; else -> Long.MAX_VALUE }
+    /** Settings › Tabs › "Close unused tabs": never, after a day, a week or a month. */
+    private fun closeAfter(): Long = when (Prefs.closeAfter) { 1 -> 24 * 60 * MINUTE; 2 -> 7 * 24 * 60 * MINUTE; 3 -> 30L * 24 * 60 * MINUTE; else -> Long.MAX_VALUE }
+
+    /** How many pages may stay alive at once before the least recently used go to sleep; scales with the phone's memory. */
+    private val maxAwake: Int by lazy {
+        val am = app.getSystemService(android.app.ActivityManager::class.java)
+        val info = android.app.ActivityManager.MemoryInfo().also { runCatching { am?.getMemoryInfo(it) } }
+        val gb = info.totalMem / (1024.0 * 1024 * 1024)
+        // Never more than 1.6.7 allowed (the tab in front plus five), fewer on phones with less memory.
+        when { am?.isLowRamDevice == true || gb < 3.5 -> 3; gb < 6.5 -> 4; else -> 6 }
+    }
+
+    /**
+     * Whether [t]'s page can be given up and brought back from its saved state later. Never the tab in
+     * front, a private tab (its cookies only live as long as its pages do), a page that is playing, using
+     * the camera or microphone, in full screen or still loading, the page that opened the tab in front
+     * (sign-in pop-ups talk back to it), or a site the user asked to keep awake.
+     */
+    fun canSleep(t: Tab, pressure: Boolean = false): Boolean {
+        if (t.session == null || t === current || t.private || t.loading || t.fullscreen || t.mediaRecording) return false
+        // Browser and extension pages (about:config, an add-on's settings) aren't given up; neither is a page
+        // Gecko hasn't reported any state for yet, which would come back without its history.
+        val scheme = t.url.substringBefore(':').lowercase()
+        if (scheme != "http" && scheme != "https" && scheme != "data" && scheme != "file") return false
+        if (t.state == null) return false
+        if (Media.holds(t, pressure)) return false
+        if (Prefs.isAwake(Fire.siteOf(t.url))) return false
+        if (tabs.any { it.openedByPage && it.parentId == t.id && it.session != null }) return false
+        return true
+    }
+
+    private fun discard(t: Tab) {
+        val s = t.session ?: return
+        Media.tabClosed(t)
+        runCatching { s.close() }
+        t.session = null; t.port = null
+        t.loading = false; t.progress = 0; t.reader = false; t.picking = false; t.translating = false
+        if (!Prefs.forget) {
+            if (t.stateDirty) t.state?.let { SessionStore.writeState(t.id, it.toString()) }
+            t.stateDirty = false
+            t.state = null
+        }
+    }
+
+    /** Puts [t] to sleep: its page is closed, its history and scroll position are kept, and it reloads when opened. */
+    fun sleep(t: Tab, atOnce: Boolean = false) {
+        val s = t.session ?: return
+        if (atOnce || !s.isOpen) { discard(t); return }
+        // Ask for the latest scroll and form state first; it arrives a moment later.
+        runCatching { s.flushSessionState() }
+        main.postDelayed({ if (t.session === s && canSleep(t, true)) discard(t) }, 350)
+    }
+
+    /**
+     * Sleeps what's due. [pressure] 0: the timer (idle longer than the setting, or more pages alive than
+     * this phone should hold). 1: Ark is in the background (anything idle over five minutes). 2: the system
+     * is short of memory (everything that can sleep, now).
+     */
+    fun sleepCheck(pressure: Int = 0) {
+        if (!initialized) return
+        val now = System.currentTimeMillis()
+        val limit = closeAfter()
+        if (limit != Long.MAX_VALUE) tabs.filter { !it.private && it !== current && now - it.lastUsed > limit && (it.session == null || canSleep(it, true)) }
+            .forEach { close(it, undoable = false) }
+        val after = sleepAfter()
+        if (after == Long.MAX_VALUE && pressure == 0) return
+        val awake = tabs.count { it.session != null }
+        val candidates = tabs.filter { canSleep(it, pressure > 0) }.sortedBy { it.lastUsed }
+        // The two pages you were on last stay ready to flip back to, unless memory is really short.
+        val spare = if (pressure >= 2) 0 else 2
+        var over = awake - maxAwake
+        candidates.dropLast(spare).forEach { t ->
+            val idle = now - t.lastUsed
+            if (pressure >= 2 || (pressure == 1 && idle > 5 * MINUTE) || idle > after || over > 0) { sleep(t, atOnce = pressure >= 2); over-- }
+        }
+    }
+
+    private val sleeper = object : Runnable {
+        override fun run() { sleepCheck(); main.postDelayed(this, MINUTE) }
+    }
+    private val backgroundSleeper = Runnable { sleepCheck(1) }
+    /** The page that was in front when Ark went to the background, told it is no longer visible. */
+    private var dimmed: GeckoSession? = null
+    private var foreground = true
+
+    /**
+     * Ark left the screen. The page in front is told it's hidden, so its timers, animations and rendering
+     * stop costing battery, unless it's playing, on a call or in full screen, or [keepActive] says a system
+     * sheet that the page itself asked for (a file picker, a passkey prompt) is what covered it.
+     */
+    fun onBackground(keepActive: Boolean) {
+        if (!initialized) return
+        foreground = false
+        saveNow()
+        Engine.commitPrefs()
+        main.removeCallbacks(sleeper)
+        main.removeCallbacks(backgroundSleeper)
+        main.postDelayed(backgroundSleeper, 5 * MINUTE + 5_000)
+        val t = current ?: return
+        val s = t.session ?: return
+        if (keepActive || !s.isOpen || t.fullscreen || t.mediaRecording || Media.holds(t, false)) return
+        s.setActive(false)
+        dimmed = s
+    }
+
+    fun onForeground() {
+        if (!initialized) return
+        foreground = true
+        main.removeCallbacks(backgroundSleeper)
+        // The page in front lost its process while Ark was away: bring it back now.
+        current?.let { t -> if (t.session == null) { whenOpen(t, ensureSession(t)); viewEpoch++ } }
+        dimmed?.let { s -> if (s.isOpen && current?.session === s) { s.setActive(true); viewEpoch++ } }
+        dimmed = null
+        main.removeCallbacks(sleeper)
+        main.postDelayed(sleeper, MINUTE)
+        sleepCheck()
+    }
+
+    // ---------------------------------------------------------------- persistence
+
+    private val saver = Runnable { saveNow() }
+    private var lastIndex: String? = null
+    /** Coalesces saves: a page reports new scroll and form state several times a second while it moves. */
+    fun save() { main.removeCallbacks(saver); main.postDelayed(saver, 1_200) }
+
+    /** [sync] also waits until the files are on disk (leaving the app, tests). */
+    fun saveNow(sync: Boolean = false) {
+        if (!initialized) return
+        main.removeCallbacks(saver)
+        if (Prefs.forget) return
+        val arr = JSONArray()
+        for (t in tabs) {
+            if (t.private || t.url.isBlank() || t.url == BLANK) continue
+            arr.put(JSONObject().put("id", t.id).put("url", t.url).put("title", t.title).put("desktop", t.desktop).put("used", t.lastUsed).put("icon", t.iconUrl ?: JSONObject.NULL))
+            // Only a tab whose state changed is written, and only its own file.
+            if (t.stateDirty) { t.state?.let { SessionStore.writeState(t.id, it.toString()) }; t.stateDirty = false }
+        }
+        val index = JSONObject().put("tabs", arr).put("current", currentId ?: -1).toString()
+        if (index != lastIndex) { lastIndex = index; SessionStore.writeIndex(index) }
+        if (sync) SessionStore.flush(2_000)
+    }
+
+    private fun saveClosed() {
+        if (Prefs.forget) return
+        val arr = JSONArray()
+        closed.forEach { arr.put(JSONObject().put("id", it.id).put("url", it.url).put("title", it.title).put("desktop", it.desktop).put("at", it.at)) }
+        SessionStore.writeClosed(arr.toString())
+    }
+
+    /** Ark 1.6.7 kept every tab, state included, in this one file. */
+    private val legacyFile get() = java.io.File(app.filesDir, "tabs.json")
+
+    /**
+     * Tabs saved by older versions move to their own files once: 1.6.7 kept them in files/tabs.json, 1.6.6 and
+     * before in one string of the settings file. Both hold the same JSON.
+     */
+    private fun migrate() {
+        val file = legacyFile
+        val inPrefs = Prefs.getString("tabs")
+        val raw = (if (file.exists()) runCatching { file.readText() }.getOrNull()?.takeIf { it.isNotBlank() } else null) ?: inPrefs
+        if (raw != null) runCatching {
+            val o = JSONObject(raw)
+            val old = o.getJSONArray("tabs")
+            val arr = JSONArray()
+            for (i in 0 until old.length()) {
+                val j = old.getJSONObject(i)
+                val id = j.getLong("id")
+                j.optString("state").takeIf { it.isNotBlank() && it != "null" }?.let { SessionStore.writeState(id, it) }
+                arr.put(JSONObject().put("id", id).put("url", j.optString("url")).put("title", j.optString("title")).put("desktop", j.optBoolean("desktop")))
+            }
+            SessionStore.writeIndex(JSONObject().put("tabs", arr).put("current", o.optLong("current", -1)).toString())
+        }
+        if (inPrefs != null) Prefs.putString("tabs", null)
+        if (file.exists()) file.delete()
     }
 
     private fun restore() {
-        // Tabs saved by Ark 1.6.6 and older sit in the settings file: move them over once.
-        val legacy = Prefs.getString("tabs")
-        val fromFile = prefetched?.let { runCatching { it.get(3, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull() }
-            ?: runCatching { tabsFile.readText() }.getOrNull()
-        prefetched = null
-        val raw = fromFile ?: legacy ?: return
-        if (legacy != null) Prefs.putString("tabs", null)
+        migrate()
+        val keep = HashSet<Long>()
         runCatching {
-            val o = JSONObject(raw)
+            val o = JSONObject(SessionStore.readIndex() ?: return@runCatching)
             val arr = o.getJSONArray("tabs")
+            val list = ArrayList<Tab>(arr.length())
+            val now = System.currentTimeMillis()
             for (i in 0 until arr.length()) {
                 val j = arr.getJSONObject(i)
-                val t = Tab(j.getLong("id"), false, j.getString("url"), j.optString("state").takeIf { it.isNotBlank() && it != "null" }, initialTitle = j.optString("title"))
+                val url = j.optString("url")
+                if (url.isBlank() || url == BLANK) continue
+                val t = Tab(j.getLong("id"), false, url, initialTitle = j.optString("title"))
                 t.desktop = j.optBoolean("desktop")
-                tabs += t
+                t.lastUsed = j.optLong("used", now)
+                t.iconUrl = j.optString("icon").takeIf { it.startsWith("http") }
+                list += t
+                keep += t.id
                 nextId = maxOf(nextId, t.id + 1)
             }
+            tabs.addAll(list)
             val cur = o.optLong("current", -1)
             tabs.firstOrNull { it.id == cur }?.let { select(it) }
         }
-        if (legacy != null) saveNow(sync = false)
+        runCatching {
+            val arr = JSONArray(SessionStore.readClosed() ?: return@runCatching)
+            for (i in 0 until arr.length()) {
+                val j = arr.getJSONObject(i)
+                closed += Closed(j.getLong("id"), j.getString("url"), j.optString("title"), j.optBoolean("desktop"), j.optLong("at"))
+                keep += j.getLong("id")
+                nextId = maxOf(nextId, j.getLong("id") + 1)
+            }
+        }
+        SessionStore.prune(keep)
     }
 
     // ---------------------------------------------------------------- sessions
@@ -416,11 +673,16 @@ object Browser {
         s.navigationDelegate = object : NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url == null) return
+                // Every new session first reports Gecko's own empty document. That isn't where the tab is: taking
+                // it as the address is how a tab ended up saved, and later reopened, as about:blank whenever the
+                // real page was slow, failed, or Ark was closed before it arrived.
+                if (url == BLANK && !t.located && t.url.isNotBlank() && t.url != BLANK) return
+                t.located = true
                 // Our own retry/error pages stand in for the address that failed; keep that address as the tab's URL.
                 if (url == t.errorPage) return
                 val hostChanged = hostOf(url) != hostOf(t.url)
                 t.url = url
-                if (!t.private) Prefs.touch(Fire.siteOf(url))
+                if (t.private) dev.vis.ark.net.Net.keepOffDisk(hostOf(url)) else Prefs.touch(Fire.siteOf(url))
                 if (hostChanged) { t.themeColor = null; t.iconUrl = null; t.zoom = Prefs.zoomFor(t.host) }
                 save()
             }
@@ -444,17 +706,21 @@ object Browser {
                 if (scheme in internalSchemes) return GeckoResult.allow()
                 val opened = host?.openExternal(request.uri) == true
                 if (!opened && scheme == "intent") {
-                    runCatching { Intent.parseUri(request.uri, Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url") }
-                        .getOrNull()?.let { fb -> main.post { session.loadUri(fb) } }
-                } else if (!opened) host?.snack("No app can open this link")
+                    val fb = runCatching { Intent.parseUri(request.uri, Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url") }.getOrNull()
+                    if (fb != null) main.post { session.loadUri(fb) } else closeIfEmpty(t)
+                } else {
+                    if (!opened) host?.snack("No app can open this link")
+                    closeIfEmpty(t)
+                }
                 return GeckoResult.deny()
             }
 
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
+                // Gecko opens this session and loads [uri] into it itself.
                 val nt = Tab(nextId++, t.private, uri, parentId = t.id)
+                nt.openedByPage = true
                 val ns = createSession(nt)
                 nt.session = ns
-                nt.progress = 1
                 val idx = tabs.indexOf(t)
                 tabs.add(if (idx >= 0) idx + 1 else tabs.size, nt)
                 main.post { select(nt) }
@@ -486,11 +752,11 @@ object Browser {
 
         s.progressDelegate = object : ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
-                dev.vis.ark.Perf.mark("pageStart $url")
                 // A new load (not the error page that just replaced a failed one) means the error is gone.
                 if (t.failedUri != null && url != t.errorPage && (url != t.failedUri || System.currentTimeMillis() - t.failedAt > 1500)) t.failedUri = null
+                dev.vis.ark.Perf.mark("pageStart $url")
                 t.loading = true; t.progress = 8; t.blockedCount = 0; t.blockedHosts.clear(); t.offerTranslate = false
-                t.translation = null
+                t.translation = null; t.reader = false; t.picking = false
                 if (t.id == currentId) { showBar(); scrollTab = -1L }
             }
 
@@ -503,7 +769,11 @@ object Browser {
             override fun onProgressChange(session: GeckoSession, progress: Int) { t.progress = progress }
             override fun onSecurityChange(session: GeckoSession, securityInfo: ProgressDelegate.SecurityInformation) { t.security = securityInfo }
             override fun onSessionStateChange(session: GeckoSession, sessionState: GeckoSession.SessionState) {
-                t.liveState = sessionState; t.savedState = null; save()
+                // Kept as Gecko's own object and only turned into text when it's written, off the main thread's hot
+                // path (this arrives several times a second while a page scrolls). The empty first document's
+                // state is never kept: see usable().
+                if (session !== t.session || !usable(sessionState, t.url)) return
+                t.state = sessionState; t.stateDirty = true; save()
             }
         }
 
@@ -541,17 +811,20 @@ object Browser {
                         host?.snack("Installing extension…")
                         Engine.install(response.uri) { e -> host?.snack(if (e == null) "Extension installed" else "Install failed: ${e.message}") }
                     })
+                    closeIfEmpty(t)
                     return
                 }
                 Downloads.save(app, response, t.private)
+                closeIfEmpty(t)
             }
 
             override fun onFirstContentfulPaint(session: GeckoSession) { dev.vis.ark.Perf.mark("fcp ${t.url}") }
 
             override fun onCloseRequest(session: GeckoSession) { main.post { close(t, undoable = false) } }
 
-            override fun onCrash(session: GeckoSession) = recover(t)
-            override fun onKill(session: GeckoSession) = recover(t)
+            override fun onCrash(session: GeckoSession) = recover(t, session, crashed = true)
+            // Android took the page's process back for memory. Nothing went wrong: the tab just went to sleep.
+            override fun onKill(session: GeckoSession) = recover(t, session, crashed = false)
 
             override fun onWebAppManifest(session: GeckoSession, manifest: JSONObject) {
                 if (t.themeColor == null) manifest.optString("theme_color").takeIf { it.startsWith("#") }?.let {
@@ -621,14 +894,33 @@ object Browser {
         }, "ark")
     }
 
-    private fun recover(t: Tab) {
+    /**
+     * A tab that never showed anything and turned into a download or a hand-over to another app (a link with
+     * target=_blank to a file, a store link, an "open in app" page): close it rather than leave an empty
+     * about:blank tab in front, and go back to the page it came from.
+     */
+    private fun closeIfEmpty(t: Tab) {
         main.post {
-            val wasCurrent = currentId == t.id
-            runCatching { t.session?.close() }
-            t.session = null
-            t.progress = 0
-            if (wasCurrent) { ensureSession(t); viewEpoch++ }
-            host?.snack("Page crashed and was reloaded")
+            if (t in tabs && !t.located && !t.canBack) close(t, undoable = false)
+        }
+    }
+
+    /** The page's process is gone ([crashed], or reclaimed by Android). Bring the tab back from its saved state. */
+    private fun recover(t: Tab, dead: GeckoSession, crashed: Boolean) {
+        main.post {
+            if (t.session !== dead) return@post
+            val wasCurrent = current === t
+            Media.tabClosed(t)
+            runCatching { dead.close() }
+            t.session = null; t.port = null
+            t.loading = false; t.progress = 0; t.reader = false; t.picking = false
+            // In the background the tab just stays asleep; onForeground wakes it when Ark is looked at again.
+            if (!wasCurrent || !foreground) return@post
+            // The page in front comes straight back; it used to be recreated but never made active again,
+            // which left it blank or frozen until you switched tabs.
+            whenOpen(t, ensureSession(t))
+            viewEpoch++
+            if (crashed) host?.snack("Page crashed and was reloaded")
         }
     }
 

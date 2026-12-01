@@ -57,8 +57,8 @@ class BrowserSmokeTest {
             assertEquals(tab.id, onMain { Browser.currentId })
 
             onMain { Browser.saveNow(sync = true) }
-            val saved = File(inst.targetContext.filesDir, "tabs.json")
-            assertTrue("tabs.json written", saved.exists())
+            val saved = File(inst.targetContext.filesDir, "session/tabs.json")
+            assertTrue("session/tabs.json written", saved.exists())
             val o = JSONObject(saved.readText())
             val arr = o.getJSONArray("tabs")
             val titles = (0 until arr.length()).map { arr.getJSONObject(it).getString("title") }
@@ -75,10 +75,10 @@ class BrowserSmokeTest {
     @Test fun backgroundTabsUnloadAndComeBack() {
         ActivityScenario.launch(MainActivity::class.java).use {
             val made = onMain { (1..9).map { i -> Browser.newTab(page("Unload$i"), select = true) } }
-            waitFor("pages and their saved state") { made.all { t -> !t.loading && t.progress == 100 && t.liveState != null } }
-            onMain { Browser.select(made.last()); Browser.trimSessions() }
+            waitFor("pages and their saved state") { made.all { t -> !t.loading && t.progress == 100 && t.state != null } }
+            onMain { Browser.select(made.last()); Browser.sleepCheck(2) } // as when Android reports low memory
             val live = onMain { made.count { t -> t.session != null } }
-            assertTrue("live sessions: $live", live <= 6) // the current tab plus five in the background
+            assertTrue("live sessions: $live", live == 1) // only the tab in front stays awake
             val unloaded = onMain { made.first { t -> t.session == null } }
             onMain { Browser.select(unloaded) }
             waitFor("the unloaded tab to come back") { unloaded.session != null && !unloaded.loading && unloaded.title == "Unload1" }

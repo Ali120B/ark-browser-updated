@@ -77,28 +77,11 @@ object Engine {
         if (doh != null) builder.trustedRecursiveResolverMode(GeckoRuntimeSettings.TRR_MODE_FIRST).trustedRecursiveResolverUri(doh)
         runtime = GeckoRuntime.create(ctx.applicationContext, builder.build())
         // Ark's password manager: GeckoView fills sign-in, address and payment forms from the encrypted vault.
+        // The vault is decrypted on its own thread; nothing waits for it until a form actually asks.
         dev.vis.ark.data.Vault.init(ctx)
         runtime.autocompleteStorageDelegate = dev.vis.ark.data.Vault.storage
         Media.init(ctx)
-        applyWebPrefs()
-        // Extensions (uBlock Origin compiling its filter lists on first run) must never be killed by the
-        // slow-script watchdog; on slower phones that would leave the ad blocker half-started.
-        for (pref in listOf("dom.max_ext_content_script_run_time", "dom.max_chrome_script_run_time")) runCatching {
-            org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref(pref, 0, org.mozilla.geckoview.GeckoPreferenceController.PREF_BRANCH_USER)
-        }
-
-        // DNS: on Android GeckoView also asks the system resolver for each site's HTTPS record and waits up to
-        // 20 s for it. Many routers, carriers and Private DNS servers silently drop those queries, which made
-        // every new site (search results included) hang, and sometimes fail as "unknown host". Ark doesn't
-        // need them, so skip them; if anything turns them back on, give up after 2 s instead of 20.
-        // With Secure DNS on, a lookup the DoH server can't answer falls back to the system resolver.
-        val user = org.mozilla.geckoview.GeckoPreferenceController.PREF_BRANCH_USER
-        runCatching { org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref("network.dns.native_https_query", false, user) }
-        runCatching { org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref("network.dns.native_https_timeout_android", 2000, user) }
-        runCatching { org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref("network.trr.strict_native_fallback", false, user) }
-        if (dev.vis.ark.BuildConfig.DEBUG) org.mozilla.geckoview.GeckoPreferenceController.getGeckoPrefs(
-            listOf("network.dns.native_https_query", "network.dns.native_https_timeout_android", "network.trr.strict_native_fallback"),
-        ).accept { l -> l?.forEach { Log.d(TAG, "pref $it") } }
+        applyWebPrefs(force = false)
         val ctrl = runtime.webExtensionController
         ctrl.promptDelegate = object : WebExtensionController.PromptDelegate {
             // Installs are always user initiated from our UI, so accept the permission prompt.
@@ -135,10 +118,10 @@ object Engine {
     /**
      * Starts the DNS lookup, TCP and TLS handshakes for [url]'s site before Ark navigates there: while an address is
      * typed, when the search sheet opens, and when a finger lands on a link. Only the connection is made; nothing is
-     * requested. Never used for private tabs (it shares the normal connection pool).
+     * requested. Never used for private tabs (it shares the normal connection pool); off with Settings > Tabs & speed.
      */
     fun warm(url: String) {
-        if (!isReady) return
+        if (!isReady || !Prefs.preconnect) return
         val u = runCatching { android.net.Uri.parse(url) }.getOrNull() ?: return
         var scheme = u.scheme?.lowercase() ?: return
         val host = u.host?.takeIf { it.isNotBlank() } ?: return
@@ -270,22 +253,38 @@ object Engine {
         }
     }
 
+    /** Fingerprint of the preferences this run wants; saved once Gecko has had time to write them to the profile. */
+    private var prefsWanted: String? = null
+
+    /** Called when Ark leaves the screen, which is also when Gecko flushes its preferences file. */
+    fun commitPrefs() {
+        val w = prefsWanted ?: return
+        prefsWanted = null
+        if (Prefs.geckoPrefsApplied != w) Prefs.geckoPrefsApplied = w
+    }
+
     /**
-     * Web platform features that sit behind Gecko preferences. Ark answers every prompt these need
-     * (passkeys, "Sign in with" accounts, saved passwords, cards and addresses), so they're turned on.
+     * Engine preferences Ark sets on top of GeckoView's defaults. They live in the user branch, which Gecko
+     * keeps in its profile, so they only need writing when one of them (or the engine, or Ark) has changed:
+     * a normal launch sends nothing, where it used to send some forty messages before the first page.
      */
-    fun applyWebPrefs() {
-        val user = org.mozilla.geckoview.GeckoPreferenceController.PREF_BRANCH_USER
-        fun set(name: String, v: Any) {
-            runCatching {
-                when (v) {
-                    is Boolean -> org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref(name, v, user)
-                    is Int -> org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref(name, v, user)
-                    is String -> org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref(name, v, user)
-                    else -> Unit
-                }
-            }.onFailure { Log.w(TAG, "pref $name", it) }
-        }
+    fun applyWebPrefs(force: Boolean = true) {
+        val list = ArrayList<Pair<String, Any>>(48)
+        fun set(name: String, v: Any) { list += name to v }
+
+        // Extensions (uBlock Origin compiling its filter lists on first run) must never be killed by the
+        // slow-script watchdog; on slower phones that would leave the ad blocker half-started.
+        set("dom.max_ext_content_script_run_time", 0)
+        set("dom.max_chrome_script_run_time", 0)
+        // DNS: on Android GeckoView also asks the system resolver for each site's HTTPS record and waits up to
+        // 20 s for it. Many routers, carriers and Private DNS servers silently drop those queries, which made
+        // every new site (search results included) hang, and sometimes fail as "unknown host". Ark doesn't
+        // need them, so skip them; if anything turns them back on, give up after 2 s instead of 20.
+        // With Secure DNS on, a lookup the DoH server can't answer falls back to the system resolver.
+        set("network.dns.native_https_query", false)
+        set("network.dns.native_https_timeout_android", 2000)
+        set("network.trr.strict_native_fallback", false)
+
         // Passwords: remember sign-ins, suggest strong passwords on sign-up forms. All off when another app
         // (Bitwarden, 1Password, Proton Pass…) is the password manager, so the two never compete for a field.
         val ark = Prefs.arkPasswords
@@ -333,12 +332,50 @@ object Engine {
         set("layout.css.grid-template-masonry-value.enabled", x)
         set("dom.viewTransitions.cross-document.enabled", x)
         set("dom.webmidi.enabled", x)
+
+        val print = "${org.mozilla.geckoview.BuildConfig.MOZ_APP_BUILDID}|${dev.vis.ark.BuildConfig.VERSION_CODE}|${list.hashCode()}|${list.size}"
+        if (!force && print == Prefs.geckoPrefsApplied) return
+        prefsWanted = print
+
+        val user = org.mozilla.geckoview.GeckoPreferenceController.PREF_BRANCH_USER
+        fun one(name: String, v: Any) {
+            runCatching {
+                when (v) {
+                    is Boolean -> org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref(name, v, user)
+                    is Int -> org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref(name, v, user)
+                    is String -> org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref(name, v, user)
+                    else -> null
+                }
+            }.onFailure { Log.w(TAG, "pref $name", it) }
+        }
+        // One message for all of them; one at a time only if the batch is refused.
+        runCatching {
+            val batch = list.map { (name, v) ->
+                when (v) {
+                    is Boolean -> org.mozilla.geckoview.GeckoPreferenceController.SetGeckoPreference.setBoolPref(name, v, user)
+                    is Int -> org.mozilla.geckoview.GeckoPreferenceController.SetGeckoPreference.setIntPref(name, v, user)
+                    else -> org.mozilla.geckoview.GeckoPreferenceController.SetGeckoPreference.setStringPref(name, v.toString(), user)
+                }
+            }
+            org.mozilla.geckoview.GeckoPreferenceController.setGeckoPrefs(batch).accept({ res ->
+                res?.forEach { (name, ok) -> if (!ok) list.firstOrNull { it.first == name }?.let { one(it.first, it.second) } }
+            }, { e -> Log.w(TAG, "pref batch failed", e); prefsWanted = null; list.forEach { one(it.first, it.second) } })
+        }.onFailure { prefsWanted = null; list.forEach { one(it.first, it.second) } }
+    }
+
+    // ---------------------------------------------------------------- hidden elements
+
+    /** Hands the per-site lists of hidden elements to the helper extension, which injects them before a page draws. */
+    fun pushCurtain() {
+        val rules = org.json.JSONObject()
+        Prefs.hiddenAll().forEach { (host, list) -> if (list.isNotEmpty()) rules.put(host, org.json.JSONArray(list)) }
+        Fire.post(org.json.JSONObject().put("type", "curtain").put("rules", rules))
     }
 
     /** Push changed preferences into the live runtime. */
     fun applySettings() {
         if (!isReady) return
-        applyWebPrefs()
+        applyWebPrefs(force = true)
         val s = runtime.settings
         s.setJavaScriptEnabled(Prefs.javascript)
         s.setPreferredColorScheme(colorScheme())

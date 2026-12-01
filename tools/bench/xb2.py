@@ -42,7 +42,7 @@ def reset(br):
     pkg = B[br][0]
     sh("am", "force-stop", pkg)
     if br.startswith("ark"):
-        sh("sh", "-c", f"sed -i '/<string name=\"tabs\">/,/<.string>/d' /data/data/{pkg}/shared_prefs/ark.xml; rm -f /data/data/{pkg}/files/tabs.json")
+        sh("sh", "-c", f"sed -i '/<string name=\"tabs\">/,/<.string>/d' /data/data/{pkg}/shared_prefs/ark.xml; rm -f /data/data/{pkg}/files/tabs.json; rm -rf /data/data/{pkg}/files/session")
 
 
 def load(br, page, timeout=40):

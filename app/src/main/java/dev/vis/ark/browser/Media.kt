@@ -76,9 +76,6 @@ object Media {
         runCatching { ctx.getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(f) }
     }
 
-    /** Whether [t] is the tab whose media is in the notification / lock screen controls (playing or paused). */
-    fun holds(t: Tab) = tab === t
-
     fun init(c: Context) {
         if (::ctx.isInitialized) return
         ctx = c.applicationContext
@@ -154,6 +151,12 @@ object Media {
 
     /** A tab is closing: drop its controls. */
     fun tabClosed(t: Tab) { if (tab === t) release() }
+
+    /**
+     * Whether [t] must stay alive for its media: always while it plays, and (unless memory is short,
+     * [pressure]) while it's paused with something still loaded to resume.
+     */
+    fun holds(t: Tab, pressure: Boolean): Boolean = tab === t && (playing || pausedForFocus || (!pressure && gecko != null))
 
     private fun hostOf(u: String) = runCatching { android.net.Uri.parse(u).host?.removePrefix("www.") }.getOrNull().orEmpty()
 

@@ -41,6 +41,24 @@ object Search {
         return searchUrl(t)
     }
 
+    private val trackers = setOf(
+        "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "mc_cid", "mc_eid", "igshid", "igsh", "yclid", "twclid", "ttclid",
+        "li_fat_id", "_hsenc", "_hsmi", "hsctatracking", "vero_id", "vero_conv", "oly_anon_id", "oly_enc_id", "s_cid", "mkt_tok", "ref_src", "ref_url", "si", "spm", "srsltid",
+    )
+
+    /** [url] without the parameters that only exist to track who shared it. */
+    fun cleanLink(url: String): String = runCatching {
+        val u = android.net.Uri.parse(url)
+        if (u.isOpaque || u.query.isNullOrEmpty()) return url
+        val b = u.buildUpon().clearQuery()
+        // Kept exactly as written (encoding included), minus the tags.
+        val kept = u.encodedQuery.orEmpty().split('&').filter { part ->
+            val name = android.net.Uri.decode(part.substringBefore('=')).lowercase()
+            name.isNotEmpty() && !name.startsWith("utm_") && name !in trackers
+        }
+        b.encodedQuery(kept.joinToString("&").ifEmpty { null }).build().toString()
+    }.getOrDefault(url)
+
     /** If url is a search results page of the current engine, returns the query. */
     fun queryOf(url: String): String? = runCatching {
         val u = android.net.Uri.parse(url)

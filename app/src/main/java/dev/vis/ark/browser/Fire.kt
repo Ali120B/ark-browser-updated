@@ -79,6 +79,9 @@ object Fire {
         HistoryStore.clear()
         Downloads.clear()
         Prefs.forgetZoom { isFireproof(it) }
+        Prefs.forgetHidden { isFireproof(it) }
+        Engine.pushCurtain()
+        dev.vis.ark.net.Net.clearDisk()
         runCatching { Browser.app.cacheDir.listFiles()?.filter { it.name.startsWith("capture_") }?.forEach { it.delete() } }
 
         val sc = Engine.runtime.storageController
@@ -129,7 +132,14 @@ object Fire {
                 override fun onDisconnect(port: WebExtension.Port) { if (bgPort === port) bgPort = null }
             })
             if (wantSites.isNotEmpty()) ask(port)
+            Engine.pushCurtain()
         }
+    }
+
+    /** Sends [msg] to the helper extension's background page; false if it hasn't connected yet. */
+    fun post(msg: JSONObject): Boolean {
+        val p = bgPort ?: return false
+        return runCatching { p.postMessage(msg) }.isSuccess
     }
 
     private fun ask(port: WebExtension.Port) { runCatching { port.postMessage(JSONObject().put("type", "cookieSites")) } }

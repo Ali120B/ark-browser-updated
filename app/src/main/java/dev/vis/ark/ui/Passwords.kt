@@ -227,7 +227,7 @@ private fun <T> PickList(title: String, icon: String, items: List<T>, label: (T)
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
                 items.forEachIndexed { i, it ->
                     val (a, b) = label(it)
-                    Surface(onClick = { onPick(it) }, shape = segmentShape(i, items.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+                    Surface(onClick = { onPick(it) }, shape = segmentShape(i, items.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                         Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
                             Text(a, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (b.isNotBlank()) Text(b, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -416,7 +416,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
                     val list = Vault.logins.filter { query.isBlank() || it.host.contains(query, true) || it.username.contains(query, true) }
                         .sortedWith(compareBy({ it.host }, { it.username }))
                     itemsIndexed(list, key = { _, l -> l.guid }) { i, l ->
-                        Surface(onClick = { openLogin = l }, shape = segmentShape(i, list.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+                        Surface(onClick = { openLogin = l }, shape = segmentShape(i, list.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                             Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Favicon(Net.faviconFor(l.host), l.host, 40.dp)
                                 Spacer(Modifier.width(14.dp))
@@ -438,7 +438,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
                     item { ToggleRow("Save and fill payment cards", Prefs.autofillCards, 0, 1, "Ark asks for your fingerprint or screen lock before filling a card") { Prefs.autofillCards = it; dev.vis.ark.browser.Engine.applySettings() } }
                     item { SectionLabel("Cards (${Vault.cards.size})") }
                     itemsIndexed(Vault.cards, key = { _, c -> c.guid }) { i, c ->
-                        Surface(shape = segmentShape(i, Vault.cards.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+                        Surface(shape = segmentShape(i, Vault.cards.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                             Row(Modifier.padding(start = 18.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("${c.brand} •••• ${c.last4}", style = MaterialTheme.typography.titleSmall)
@@ -456,7 +456,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit) {
                     item { ToggleRow("Save and fill addresses", Prefs.autofillAddresses, 0, 1, "Shipping, billing, phone and email") { Prefs.autofillAddresses = it; dev.vis.ark.browser.Engine.applySettings() } }
                     item { SectionLabel("Saved (${Vault.addresses.size})") }
                     itemsIndexed(Vault.addresses, key = { _, a -> a.guid }) { i, a ->
-                        Surface(onClick = { addAddress = a }, shape = segmentShape(i, Vault.addresses.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+                        Surface(onClick = { addAddress = a }, shape = segmentShape(i, Vault.addresses.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                             Row(Modifier.padding(start = 18.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(a.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

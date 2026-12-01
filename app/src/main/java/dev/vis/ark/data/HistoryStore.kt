@@ -31,7 +31,71 @@ object HistoryStore {
         helper.setWriteAheadLoggingEnabled(true)
     }
 
-    private fun bump() { android.os.Handler(android.os.Looper.getMainLooper()).post { version.intValue++ } }
+    private fun bump() { sitesStale = true; android.os.Handler(android.os.Looper.getMainLooper()).post { version.intValue++ } }
+
+    // ---------------------------------------------------------------- address completion
+    //
+    // The sites you actually go to, best first, kept in memory so that finishing an address as it's typed is
+    // a scan of a short list and never a database query per keystroke. A site's weight is its visits, fading
+    // with a 30-day half-life-ish curve, so last month's habit loses to this week's.
+
+    @Volatile private var sites: List<Pair<String, Double>> = emptyList()
+    @Volatile private var sitesStale = true
+    @Volatile private var sitesLoading = false
+
+    /** Sites worth offering before there is any history. */
+    private val known = listOf(
+        "google.com", "youtube.com", "wikipedia.org", "github.com", "reddit.com", "amazon.com", "x.com", "instagram.com", "facebook.com",
+        "duckduckgo.com", "netflix.com", "twitch.tv", "stackoverflow.com", "linkedin.com", "whatsapp.com", "openstreetmap.org", "news.ycombinator.com",
+    )
+
+    /** Rebuilds the list if history changed since it was built. Cheap to call often. */
+    fun warmSites() {
+        if (!sitesStale || sitesLoading || !::helper.isInitialized) return
+        sitesLoading = true
+        io.execute {
+            runCatching {
+                val now = System.currentTimeMillis()
+                val score = HashMap<String, Double>()
+                helper.readableDatabase.rawQuery("SELECT url,visits,last FROM history", null).use { c ->
+                    while (c.moveToNext()) {
+                        val host = hostOf(c.getString(0)) ?: continue
+                        val days = (now - c.getLong(2)) / 86_400_000.0
+                        val w = c.getInt(1) * Math.exp(-days / 30.0)
+                        score[host] = (score[host] ?: 0.0) + w
+                        // ...and under its name without the subdomain, a touch lower so the exact host wins a tie.
+                        val dot = host.indexOf('.')
+                        if (dot > 0 && host.indexOf('.', dot + 1) > 0) host.substring(dot + 1).let { parent -> score[parent] = (score[parent] ?: 0.0) + w * 0.9 }
+                    }
+                }
+                sites = score.entries.sortedByDescending { it.value }.map { it.key to it.value }
+                sitesStale = false
+            }
+            sitesLoading = false
+        }
+    }
+
+    private fun hostOf(url: String): String? {
+        val start = url.indexOf("://").takeIf { it > 0 }?.plus(3) ?: return null
+        var end = url.length
+        for (i in start until url.length) { val ch = url[i]; if (ch == '/' || ch == '?' || ch == '#' || ch == ':') { end = i; break } }
+        return url.substring(start, end).lowercase().removePrefix("www.").takeIf { it.contains('.') }
+    }
+
+    /**
+     * What [typed] is most likely the start of: the text with the rest of a site's address added
+     * ("git" → "github.com"), or null. Only finishes host names, from two characters on.
+     */
+    fun complete(typed: String, extra: List<String> = emptyList()): String? {
+        if (typed.length < 2 || typed.any { it == ' ' || it == '/' || it == '?' }) return null
+        val bare = typed.lowercase().removePrefix("https://").removePrefix("http://").removePrefix("www.")
+        if (bare.isEmpty() || bare.contains(':')) return null
+        val hit = sites.firstOrNull { it.first.length > bare.length && it.first.startsWith(bare) }?.first
+            ?: extra.firstOrNull { it.length > bare.length && it.startsWith(bare) }
+            ?: known.firstOrNull { it.length > bare.length && it.startsWith(bare) }
+            ?: return null
+        return typed + hit.substring(bare.length)
+    }
 
     fun visit(url: String, title: String?) {
         if (!url.startsWith("http")) return

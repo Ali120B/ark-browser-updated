@@ -46,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -86,12 +88,17 @@ fun SearchSheetContent(
     var clip by remember { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    val q = value.text.trim()
+    // The tail of the field is a completion Ark added (selected, so the next key replaces it), not typed text.
+    var completing by remember { mutableStateOf(false) }
+    val typed = if (completing) value.text.substring(0, value.selection.min.coerceIn(0, value.text.length)) else value.text
+    val q = typed.trim()
+    val pinHosts = remember { Prefs.pins.mapNotNull { runCatching { android.net.Uri.parse(it.url).host?.removePrefix("www.") }.getOrNull() } }
 
     suspend fun readClip(): String? = runCatching { clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.toString() }.getOrNull()
         ?.trim()?.takeIf { it.length < 2000 && Search.isUrlLike(it) }
 
     LaunchedEffect(Unit) {
+        HistoryStore.warmSites()
         delay(60); runCatching { focus.requestFocus() }
         // Android 12+ shows "Ark pasted from your clipboard" whenever the clipboard is read, so only look at
         // the clip's description (Android's own "this is a link" classification) and read the text on tap.
@@ -111,9 +118,11 @@ fun SearchSheetContent(
 
     // Connect to the search engine as soon as the sheet opens, and to a typed address once typing pauses,
     // so the page starts loading the moment Go is pressed.
-    LaunchedEffect(q, private) {
+    LaunchedEffect(q, private, completing) {
         if (private) return@LaunchedEffect
         if (q.isEmpty()) { dev.vis.ark.browser.Engine.warm(Search.searchUrl("")); return@LaunchedEffect }
+        // An address Ark finished from history is where this is going: no need to wait for a pause.
+        if (completing) { dev.vis.ark.browser.Engine.warm(Search.resolve(value.text)); return@LaunchedEffect }
         delay(250)
         dev.vis.ark.browser.Engine.warm(Search.resolve(q))
     }
@@ -134,18 +143,30 @@ fun SearchSheetContent(
                 )
                 BasicTextField(
                     value = value,
-                    onValueChange = { value = it },
+                    onValueChange = { nv ->
+                        // Finish the address from history as it's typed, the way a desktop browser does: the added
+                        // part is selected, so typing on replaces it and Backspace removes it. Only when text was
+                        // just added at the end, and never while the keyboard is still composing a word.
+                        val before = typed
+                        val grew = nv.text.length > before.length && nv.text.startsWith(before) && nv.selection.collapsed && nv.selection.end == nv.text.length
+                        completing = false
+                        value = nv
+                        if (grew && nv.composition == null) HistoryStore.complete(nv.text, pinHosts)?.let { full ->
+                            value = TextFieldValue(full, TextRange(nv.text.length, full.length))
+                            completing = true
+                        }
+                    },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.headlineSmall.copy(color = cs.onSurface),
                     cursorBrush = SolidColor(cs.primary),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search, autoCorrectEnabled = false),
                     keyboardActions = KeyboardActions(onSearch = { go(value.text) }, onGo = { go(value.text) }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search or type an address" },
                 )
             }
-            if (value.text.isNotEmpty()) IconButton(onClick = { value = TextFieldValue("") }) { MIcon(Sym.Close, "Clear") }
+            if (value.text.isNotEmpty()) IconButton(onClick = { completing = false; value = TextFieldValue("") }) { MIcon(Sym.Close, "Clear") }
             IconButton(onClick = { activity.voice { go(it) } }) { MIcon(Sym.Mic, "Voice search", Modifier.size(28.dp), tint = cs.onSurfaceVariant) }
-            IconButton(onClick = { private = !private }) {
+            androidx.compose.material3.IconToggleButton(checked = private, onCheckedChange = { private = it }) {
                 MIcon(Sym.VisibilityOff, "Private", Modifier.size(26.dp), tint = if (private) cs.onTertiaryContainer else cs.onSurfaceVariant)
             }
         }
@@ -167,7 +188,7 @@ fun SearchSheetContent(
             items(Prefs.pins, key = { it.url }) { pin ->
                 val host = android.net.Uri.parse(pin.url).host?.removePrefix("www.") ?: pin.url
                 Surface(
-                    shape = RoundedCornerShape(22.dp), color = cs.surfaceContainerHighest,
+                    shape = RoundedCornerShape(20.dp), color = cs.surfaceContainerHighest,
                     modifier = Modifier.size(width = 136.dp, height = 84.dp).combinedClickable(
                         onClick = { go(pin.url) },
                         onLongClick = { Prefs.removePin(pin); Browser.host?.snack("Unpinned ${pin.title}") },
@@ -183,9 +204,11 @@ fun SearchSheetContent(
         Spacer(Modifier.height(18.dp))
     } else {
         Spacer(Modifier.height(10.dp))
-        val openTabs = Browser.tabs.filter { (it.title.contains(q, true) || it.url.contains(q, true)) && it.id != Browser.currentId }.take(2)
+        val openTabs = Browser.tabs.filter { (it.title.contains(q, true) || it.url.contains(q, true)) && it.id != Browser.currentId && it.private == private }.take(3)
         LazyColumn(Modifier.heightIn(max = 380.dp)) {
-            if (Search.isUrlLike(q)) item {
+            if (completing) item {
+                SuggestionRow(Sym.Public, Search.resolve(value.text), "Go to site", onClick = { go(value.text) })
+            } else if (Search.isUrlLike(q)) item {
                 SuggestionRow(Sym.Public, Search.resolve(q), "Go to site", onClick = { go(q) })
             }
             items(openTabs, key = { "t" + it.id }) { t ->
@@ -195,7 +218,7 @@ fun SearchSheetContent(
                 SuggestionRow(Sym.History, h.title.ifBlank { h.url }, h.url, onClick = { go(h.url) })
             }
             items(remote, key = { "s$it" }) { s ->
-                SuggestionRow(Sym.Search, s, null, onClick = { go(s) }, onFill = { value = TextFieldValue("$s ", TextRange(s.length + 1)) })
+                SuggestionRow(Sym.Search, s, null, onClick = { go(s) }, onFill = { completing = false; value = TextFieldValue("$s ", TextRange(s.length + 1)) })
             }
             if (remote.isEmpty() && !Search.isUrlLike(q)) item {
                 SuggestionRow(Sym.Search, q, "Search with ${Search.engine.name}", onClick = { go(q) })
@@ -212,7 +235,7 @@ private fun SuggestionRow(icon: String, title: String, subtitle: String?, onClic
         Modifier.fillMaxWidth().clip24().clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp).background(cs.surfaceContainerHigh, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp).background(cs.surfaceContainerHigh, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
             MIcon(icon, null, tint = cs.onSurfaceVariant)
         }
         Spacer(Modifier.width(16.dp))
@@ -225,4 +248,4 @@ private fun SuggestionRow(icon: String, title: String, subtitle: String?, onClic
     }
 }
 
-private fun Modifier.clip24() = this.then(Modifier.clip(RoundedCornerShape(24.dp)))
+private fun Modifier.clip24() = this.then(Modifier.clip(RoundedCornerShape(28.dp)))

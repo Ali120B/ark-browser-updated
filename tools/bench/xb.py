@@ -119,7 +119,7 @@ if __name__ == "__main__":
     for other, (pkg, _) in BROWSERS.items():
         sh("am", "force-stop", pkg)
     if br == "ark":  # start without the previous run's tabs (root emulator)
-        sh("sh", "-c", "sed -i '/<string name=\"tabs\">/,/<.string>/d' /data/data/dev.vis.ark/shared_prefs/ark.xml; rm -f /data/data/dev.vis.ark/files/tabs.json")
+        sh("sh", "-c", "sed -i '/<string name=\"tabs\">/,/<.string>/d' /data/data/dev.vis.ark/shared_prefs/ark.xml; rm -f /data/data/dev.vis.ark/files/tabs.json; rm -rf /data/data/dev.vis.ark/files/session")
     time.sleep(2)
     r = {"label": label, "browser": br, "time": time.strftime("%H:%M:%S")}
     if "coldload" in tests: r["coldload"] = coldload(br, runs)

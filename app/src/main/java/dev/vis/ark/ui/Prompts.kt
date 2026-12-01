@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -250,16 +251,19 @@ private fun ChoiceDialog(req: Req.Choice, done: () -> Unit) {
                         c.separator -> HorizontalDivider(Modifier.padding(vertical = 6.dp))
                         c.items != null -> Text(c.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = (depth * 12).dp, top = 10.dp, bottom = 4.dp))
                         else -> Row(
-                            Modifier.fillMaxWidth().clip(CircleShape).clickable(enabled = !c.disabled) {
+                            Modifier.fillMaxWidth().clip(CircleShape).selectable(
+                                selected = if (multiple) c.id in selected else c.selected, enabled = !c.disabled,
+                                role = if (multiple) androidx.compose.ui.semantics.Role.Checkbox else androidx.compose.ui.semantics.Role.RadioButton,
+                            ) {
                                 if (multiple) { if (c.id in selected) selected.remove(c.id) else selected.add(c.id) }
                                 else { req.r.complete(p.confirm(c)); done() }
-                            }.padding(start = (depth * 12).dp, top = 2.dp, bottom = 2.dp),
+                            }.heightIn(min = 48.dp).padding(start = (depth * 12).dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (multiple) Checkbox(c.id in selected, null, enabled = !c.disabled)
                             else RadioButton(c.selected, null, enabled = !c.disabled)
                             Spacer(Modifier.width(8.dp))
-                            Text(c.label, color = if (c.disabled) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f) else MaterialTheme.colorScheme.onSurface)
+                            Text(c.label, color = if (c.disabled) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f) else MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
@@ -289,7 +293,7 @@ private fun ColorDialog(req: Req.ColorPick, done: () -> Unit) {
                     presets.distinct().forEach { c ->
                         val col = runCatching { Color(android.graphics.Color.parseColor(c)) }.getOrNull() ?: return@forEach
                         Box(
-                            Modifier.size(38.dp).clip(CircleShape).background(col)
+                            Modifier.size(48.dp).clip(CircleShape).background(col)
                                 .border(if (c.equals(hex, true)) 3.dp else 1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                                 .clickable { hex = c }
                         )

@@ -24,6 +24,8 @@ object Prefs {
         fireproof.addAll(loadSet("fireproof"))
         fireNever.addAll(loadSet("fireNever"))
         neverSave.addAll(loadSet("neverSave"))
+        awake.addAll(loadSet("awake"))
+        loadHidden()
     }
 
     private class Pref<T>(val key: String, val def: T) : ReadWriteProperty<Any?, T> {
@@ -112,6 +114,11 @@ object Prefs {
     var aiSummary by Pref("aiSummary", 0)          // 0 ask, 1 use AI (Pollinations), 2 on-device only
 
     // Tabs
+    var sleepAfter by Pref("sleepAfter", 1)        // put idle tabs to sleep after: 0 five minutes, 1 half an hour, 2 two hours, 3 never
+    var closeAfter by Pref("closeAfter", 0)        // close tabs not used for: 0 never, 1 a day, 2 a week, 3 a month
+    var preconnect by Pref("preconnect", true)     // open the connection to a site while its address is still being typed
+    var readerSize by Pref("readerSize", 100)      // reading mode text size, in percent
+    var geckoPrefsApplied by Pref("geckoPrefsApplied", "") // fingerprint of the engine preferences last written to the profile
     var restoreTabs by Pref("restoreTabs", true)
     var askedNotifications by Pref("askedNotifications", false)
     var autoUpdate by Pref("autoUpdate", true)
@@ -188,6 +195,45 @@ object Prefs {
         if (on) { if (domain !in neverSave) neverSave.add(domain) } else neverSave.remove(domain)
         saveSet("neverSave", neverSave)
     }
+
+    // Sites whose tabs are never put to sleep (Site settings › Keep this site awake).
+    val awake = mutableStateListOf<String>()
+    fun isAwake(site: String) = site.isNotBlank() && site in awake
+    fun setAwake(site: String, on: Boolean) {
+        if (site.isBlank()) return
+        if (on) { if (site !in awake) awake.add(site) } else awake.remove(site)
+        saveSet("awake", awake)
+    }
+
+    // Elements hidden for good, per site: host -> CSS selectors (Menu › Hide).
+    private val hiddenMap = HashMap<String, MutableList<String>>()
+    /** Bumped when the hidden list changes, so screens showing it refresh. */
+    val hiddenVersion = androidx.compose.runtime.mutableIntStateOf(0)
+
+    private fun loadHidden() {
+        val o = runCatching { JSONObject(sp.getString("hidden", "{}")!!) }.getOrDefault(JSONObject())
+        o.keys().forEach { h ->
+            val arr = o.optJSONArray(h) ?: return@forEach
+            hiddenMap[h] = (0 until arr.length()).map { arr.getString(it) }.toMutableList()
+        }
+    }
+
+    private fun saveHidden() {
+        val o = JSONObject()
+        hiddenMap.forEach { (h, list) -> if (list.isNotEmpty()) o.put(h, JSONArray(list)) }
+        sp.edit { putString("hidden", o.toString()) }
+        hiddenVersion.intValue++
+    }
+
+    fun hiddenFor(host: String): List<String> = hiddenMap[host].orEmpty()
+    fun hiddenAll(): Map<String, List<String>> = hiddenMap
+    fun addHidden(host: String, selector: String) {
+        val list = hiddenMap.getOrPut(host) { mutableListOf() }
+        if (selector !in list) { list += selector; saveHidden() }
+    }
+    fun removeHidden(host: String, selector: String) { if (hiddenMap[host]?.remove(selector) == true) saveHidden() }
+    fun clearHidden(host: String) { if (hiddenMap.remove(host) != null) saveHidden() }
+    fun forgetHidden(keep: (String) -> Boolean) { if (hiddenMap.keys.removeAll { !keep(it) }) saveHidden() }
 
     private val touched by lazy { loadSet("fireTouched").toMutableSet() }
     fun touch(domain: String) { if (domain.isNotBlank() && touched.add(domain)) saveSet("fireTouched", touched) }

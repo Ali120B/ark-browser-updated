@@ -31,7 +31,8 @@ private object SymbolVectors {
 
 /**
  * Material 3 Expressive icon (Material Symbols Rounded).
- * Same parameter order as material3 Icon. Prefix the glyph with "*" (or pass filled = true) for the filled style.
+ * Same parameter order as material3 Icon. Icons are drawn in the filled style throughout; pass filled = false for
+ * the outlined one. (A "*" prefix, from when outlined was the default, still means filled.)
  * Drawn as vector paths, so it renders identically everywhere — independent of system font weight or font hooks.
  */
 @Composable
@@ -40,7 +41,7 @@ fun MIcon(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
-    filled: Boolean = false,
+    filled: Boolean = true,
 ) {
     val isFilled = filled || name.startsWith("*")
     val glyph = name.removePrefix("*").firstOrNull() ?: return
