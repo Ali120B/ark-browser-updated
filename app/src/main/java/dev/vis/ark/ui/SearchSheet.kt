@@ -133,6 +133,15 @@ fun SearchSheetContent(
         onDone()
     }
 
+    // Search widget mic: start voice input once the sheet and its keyboard are up.
+    LaunchedEffect(Unit) {
+        if (MainActivity.pendingVoice) {
+            MainActivity.pendingVoice = false
+            delay(150)
+            activity.voice { go(it) }
+        }
+    }
+
     // ---- Search pill: field · mic · private toggle
     Surface(shape = CircleShape, color = if (private) cs.tertiaryContainer else cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().height(76.dp)) {
         Row(Modifier.padding(start = 28.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -15,10 +15,21 @@ data class Pin(val url: String, val title: String)
 /** App settings, backed by SharedPreferences and exposed as Compose state. */
 object Prefs {
     private lateinit var sp: SharedPreferences
+    private lateinit var appCtx: Context
 
     fun init(ctx: Context) {
         if (::sp.isInitialized) return
         sp = ctx.applicationContext.getSharedPreferences("ark", Context.MODE_PRIVATE)
+        appCtx = ctx.applicationContext
+        // 1.7 and earlier used this for website text (Gecko's font size factor). It now belongs to Ark's own
+        // UI, so reset the old value once instead of silently shrinking websites after the update.
+        if (!sp.contains("uiTextScale")) {
+            sp.edit {
+                putFloat("uiTextScale", 1f)
+                putFloat("uiScale", 1f)
+                putFloat("fontScale", 1f)
+            }
+        }
         loadPins()
         loadZoom()
         fireproof.addAll(loadSet("fireproof"))
@@ -60,6 +71,8 @@ object Prefs {
     var oled by Pref("oled", false)
     var dynamicColor by Pref("dynamicColor", true)
     var webTheme by Pref("webTheme", 0)            // 0 follow app, 1 light, 2 dark
+    var uiTextScale by Pref("uiTextScale", 1f)     // Ark's own text (menus, settings), not website text
+    var uiScale by Pref("uiScale", 1f)             // Ark's layout: padding, bars, cards, icons
 
     // Search
     var searchEngine by Pref("searchEngine", "duckduckgo")
@@ -114,12 +127,14 @@ object Prefs {
     var aiSummary by Pref("aiSummary", 0)          // 0 ask, 1 use AI (Pollinations), 2 on-device only
 
     // Tabs
-    var sleepAfter by Pref("sleepAfter", 1)        // put idle tabs to sleep after: 0 five minutes, 1 half an hour, 2 two hours, 3 never
+    var sleepAfter by Pref("sleepAfter", 1)        // put idle tabs to sleep after: 0 five minutes, 1 half an hour, 2 two hours, 3 never, 4 custom
+    var sleepCustomMinutes by Pref("sleepCustomMinutes", 15) // used when sleepAfter == 4
     var closeAfter by Pref("closeAfter", 0)        // close tabs not used for: 0 never, 1 a day, 2 a week, 3 a month
     var preconnect by Pref("preconnect", true)     // open the connection to a site while its address is still being typed
     var readerSize by Pref("readerSize", 100)      // reading mode text size, in percent
     var geckoPrefsApplied by Pref("geckoPrefsApplied", "") // fingerprint of the engine preferences last written to the profile
     var restoreTabs by Pref("restoreTabs", true)
+    var startupMode by Pref("startupMode", 0)      // 0 last tab, 1 new tab (search), 2 homepage
     var askedNotifications by Pref("askedNotifications", false)
     var autoUpdate by Pref("autoUpdate", true)
     var updateLastCheck by Pref("updateLastCheck", "0")
@@ -130,6 +145,17 @@ object Prefs {
 
     // Pins
     val pins = mutableStateListOf<Pin>()
+    var widgetPinUrls by Pref("widgetPinUrls", "") // empty = all pins; otherwise a JSON array of URLs
+
+    private fun seedPins() {
+        pins += listOf(
+            Pin("https://en.wikipedia.org/", "Wikipedia"),
+            Pin("https://www.openstreetmap.org/", "OpenStreetMap"),
+            Pin("https://news.ycombinator.com/", "Hacker News"),
+            Pin("https://github.com/", "GitHub"),
+        )
+        savePins()
+    }
 
     private fun loadPins() {
         pins.clear()
@@ -138,14 +164,15 @@ object Prefs {
             val o = arr.getJSONObject(i)
             pins += Pin(o.getString("url"), o.optString("title"))
         }
-        if (!sp.contains("pins")) {
-            pins += listOf(
-                Pin("https://en.wikipedia.org/", "Wikipedia"),
-                Pin("https://www.openstreetmap.org/", "OpenStreetMap"),
-                Pin("https://news.ycombinator.com/", "Hacker News"),
-                Pin("https://github.com/", "GitHub"),
-            )
-            savePins()
+        when {
+            !sp.contains("pins") -> seedPins()
+            // An empty list can be a fresh install whose defaults were never written (or a widget process
+            // that read the file before the first launch). Seed once; after that, respect an empty list.
+            pins.isEmpty() && !sp.getBoolean("pinsSeeded", false) -> {
+                seedPins()
+                sp.edit { putBoolean("pinsSeeded", true) }
+            }
+            pins.isNotEmpty() -> sp.edit { putBoolean("pinsSeeded", true) }
         }
     }
 
@@ -153,6 +180,18 @@ object Prefs {
         val arr = JSONArray()
         pins.forEach { arr.put(JSONObject().put("url", it.url).put("title", it.title)) }
         sp.edit { putString("pins", arr.toString()) }
+        dev.vis.ark.widget.PinsWidgetProvider.updateAll(appCtx)
+    }
+
+    /** URLs chosen for the pins widget; empty means “all pins”. */
+    fun widgetPinList(): List<String> = runCatching {
+        val a = JSONArray(widgetPinUrls.ifBlank { "[]" })
+        (0 until a.length()).map { a.getString(it) }
+    }.getOrDefault(emptyList())
+
+    fun setWidgetPins(urls: List<String>) {
+        widgetPinUrls = JSONArray(urls).toString()
+        dev.vis.ark.widget.PinsWidgetProvider.updateAll(appCtx)
     }
 
     fun isPinned(url: String) = pins.any { sameUrl(it.url, url) }

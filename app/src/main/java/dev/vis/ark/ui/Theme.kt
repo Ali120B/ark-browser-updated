@@ -12,9 +12,13 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import dev.vis.ark.data.Prefs
 
@@ -81,10 +85,23 @@ fun ArkTheme(content: @Composable () -> Unit) {
         else -> ArkLight
     }
     if (dark && Prefs.oled) scheme = scheme.oled()
-    MaterialExpressiveTheme(
-        colorScheme = scheme,
-        motionScheme = MotionScheme.expressive(),
-        typography = ArkType,
-        content = content,
-    )
+    // Ark's own text and layout scale independently of the system: text size moves fontScale, display size
+    // moves density (padding, bars, cards). Website text is Gecko's, and still follows page zoom.
+    val base = LocalDensity.current
+    val textScale = Prefs.uiTextScale.coerceIn(0.8f, 1.5f)
+    val displayScale = Prefs.uiScale.coerceIn(0.85f, 1.15f)
+    val scaled = remember(base, textScale, displayScale) {
+        Density(
+            density = base.density * displayScale,
+            fontScale = (base.fontScale * textScale).coerceAtMost(2f),
+        )
+    }
+    CompositionLocalProvider(LocalDensity provides scaled) {
+        MaterialExpressiveTheme(
+            colorScheme = scheme,
+            motionScheme = MotionScheme.expressive(),
+            typography = ArkType,
+            content = content,
+        )
+    }
 }

@@ -12,10 +12,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,11 +49,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
@@ -70,6 +74,12 @@ sealed interface Sheet {
     data object Translate : Sheet
     data object Site : Sheet
 }
+
+/** One animated bottom-bar tab switch. */
+private data class TabSwitch(val direction: Int, val key: Int, val oldThumb: ImageBitmap?)
+
+/** The outgoing-page snapshot is kept for a future cross-fade; the shipped swipe is the clean slide/fade. */
+private const val SHOW_OLD_PAGE_GHOST = false
 
 @Composable
 fun ArkRoot(activity: MainActivity) {
@@ -97,6 +107,10 @@ fun ArkRoot(activity: MainActivity) {
     LaunchedEffect(MainActivity.pendingUpdate) {
         if (MainActivity.pendingUpdate) { sheet = null; switcher = false; screen = Screen.Settings; MainActivity.pendingUpdate = false }
     }
+    // A download notification → the Downloads screen.
+    LaunchedEffect(MainActivity.pendingDownloads) {
+        if (MainActivity.pendingDownloads) { sheet = null; switcher = false; screen = Screen.Downloads; MainActivity.pendingDownloads = false }
+    }
     // Fix a mistyped address: the search sheet with the failed address in it, loading in the same tab.
     fun editFailed(t: dev.vis.ark.browser.Tab) {
         t.editOffered = true
@@ -114,11 +128,29 @@ fun ArkRoot(activity: MainActivity) {
         val home = homepageUrl()
         if (home != null) { sheet = null; Browser.newTab(home, private) } else sheet = Sheet.Search(private = private)
     }
-    // Fresh install / no tabs: open straight into search like Arc (or load the homepage).
-    // Not when another app started Ark to open a link: that link's tab is about to appear.
-    LaunchedEffect(Unit) {
-        if (Browser.tabs.isEmpty() && sheet == null && homepageUrl() == null && !MainActivity.launchedWithLink) sheet = Sheet.Search()
+    // Fresh process: apply Settings › Sites › "When Ark starts". A link, search or update intent wins over it.
+    // Captured during composition because the intent effects below may clear these flags before this effect runs.
+    val startupIntent = remember {
+        MainActivity.pendingSearch != null || MainActivity.pendingUpdate || MainActivity.pendingDownloads || MainActivity.launchedWithLink
+    }
+    LaunchedEffect(MainActivity.coldStart) {
+        if (!MainActivity.coldStart) return@LaunchedEffect
+        MainActivity.coldStart = false
         MainActivity.launchedWithLink = false
+        if (startupIntent || sheet != null) return@LaunchedEffect
+        when (Prefs.startupMode) {
+            1 -> sheet = Sheet.Search()
+            2 -> {
+                val home = homepageUrl()
+                if (home == null) sheet = Sheet.Search()
+                else {
+                    // Reuse a restored homepage tab: opening a fresh one on every launch would pile them up.
+                    val existing = Browser.tabs.firstOrNull { it.url.trimEnd('/') == home.trimEnd('/') }
+                    if (existing != null) Browser.select(existing) else Browser.newTab(home)
+                }
+            }
+            else -> if (Browser.current == null) sheet = Sheet.Search()
+        }
     }
     // A link from another app opened a tab: show it, not whatever sheet or screen was on top.
     LaunchedEffect(MainActivity.openedFromIntent) {
@@ -149,15 +181,38 @@ fun ArkRoot(activity: MainActivity) {
         c.isAppearanceLightNavigationBars = !dark
     }
 
+    // The switcher only moves focus; the page behind it must not open a sleeping session for a card the user is
+    // still browsing. Once the switcher is gone, open whatever card ended up focused.
+    LaunchedEffect(switcher) {
+        if (!switcher) Browser.wakeCurrent()
+    }
+
     val swipeTarget = remember { arrayOfNulls<Long>(1) }
-    fun captureThen(next: () -> Unit) {
+    // Bottom-bar tab swipes get a short slide/fade so the page does not just snap to the next tab.
+    var tabSwitch by remember { mutableStateOf<TabSwitch?>(null) }
+    var switching by remember { mutableStateOf(false) }
+    val switchAnim = remember { Animatable(0f) }
+    LaunchedEffect(tabSwitch?.key) {
+        if (tabSwitch == null) return@LaunchedEffect
+        switching = true
+        switchAnim.snapTo(1f)
+        switchAnim.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
+        switching = false
+    }
+    fun captureThen(captured: (ImageBitmap?) -> Unit = {}, next: () -> Unit = {}) {
         val gv = gecko; val t = Browser.current
-        if (gv == null || t == null || gv.session == null) { next(); return }
+        if (gv == null || t == null || gv.session == null) { captured(null); next(); return }
         // The tap that asked for the picture always goes through: once, and after 160 ms at the latest. A page
         // that can't be captured (still blank, crashed, its compositor paused) never answers, and waiting on
         // it is what made the tabs button and the tab swipe do nothing at all.
         var done = false
-        fun go() { if (!done) { done = true; next() } }
+        fun go() {
+            if (!done) {
+                done = true
+                captured(t.let { dev.vis.ark.data.SessionStore.cachedThumb(it.id) })
+                next()
+            }
+        }
         gv.postDelayed({ go() }, 160)
         runCatching {
             gv.capturePixels().accept({ bmp: Bitmap? ->
@@ -244,6 +299,13 @@ fun ArkRoot(activity: MainActivity) {
                 val pullTrigger = with(density) { 72.dp.toPx() }
                 var pull by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
                 var refreshing by remember { mutableStateOf(false) }
+                val pageModifier = if (switching) {
+                    Modifier.fillMaxSize().graphicsLayer {
+                        val p = switchAnim.value
+                        translationX = (tabSwitch?.direction ?: 0) * p * 120.dp.toPx()
+                        alpha = 1f - 0.35f * p
+                    }
+                } else Modifier.fillMaxSize()
                 AndroidView(
                     factory = { ctx ->
                         PullGeckoView(ctx).also {
@@ -273,13 +335,28 @@ fun ArkRoot(activity: MainActivity) {
                     },
                     // While the bar can hide, GeckoView keeps one constant size reaching under the bar (no reflow
                     // per animation frame); the part the bar covers is reported through vertical clipping.
-                    modifier = Modifier.fillMaxSize().layout { m, c ->
+                    // The layer is only attached while a tab swipe is animating. Keeping a graphicsLayer on the
+                    // GeckoView permanently forces an extra compositing pass and made scrolling feel heavy.
+                    modifier = pageModifier.layout { m, c ->
                         val extra = if (collapsible) (barPx.intValue * (1f - hide.value.coerceIn(0f, 1f))).roundToInt() else 0
                         val h = c.maxHeight + extra
                         val p = m.measure(c.copy(minHeight = h, maxHeight = h))
                         layout(c.maxWidth, c.maxHeight) { p.place(0, 0) }
                     },
                 )
+                // The page we just left slides away over the new one, so the switch shows website content
+                // leaving instead of a black frame while the next session attaches.
+                if (SHOW_OLD_PAGE_GHOST) tabSwitch?.oldThumb?.let { thumb ->
+                    val p = switchAnim.value
+                    Image(
+                        thumb, null,
+                        Modifier.fillMaxSize().graphicsLayer {
+                            translationX = -(tabSwitch?.direction ?: 0) * (1f - p) * 140.dp.toPx()
+                            alpha = p
+                        },
+                        contentScale = ContentScale.Crop,
+                    )
+                }
                 // Pull-to-refresh indicator: follows the finger, spins while the page reloads.
                 val loading = tab?.loading == true
                 LaunchedEffect(refreshing, loading) {
@@ -331,7 +408,13 @@ fun ArkRoot(activity: MainActivity) {
                         val i = list.indexOfFirst { it.id == (swipeTarget[0] ?: Browser.currentId) }
                         list.getOrNull(i + dir)?.let { target ->
                             swipeTarget[0] = target.id
-                            captureThen { Browser.select(target); if (swipeTarget[0] == target.id) swipeTarget[0] = null }
+                            val direction = if (dir > 0) 1 else -1
+                            var oldThumb: ImageBitmap? = null
+                            captureThen({ oldThumb = it }, {
+                                tabSwitch = TabSwitch(direction, (tabSwitch?.key ?: 0) + 1, oldThumb)
+                                Browser.select(target)
+                                if (swipeTarget[0] == target.id) swipeTarget[0] = null
+                            })
                         }
                     },
                 )

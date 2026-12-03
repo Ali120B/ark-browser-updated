@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
@@ -110,6 +111,13 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
     var fireOnDialog by remember { mutableStateOf(false) }
     var fireproofDialog by remember { mutableStateOf(false) }
     var burnDialog by remember { mutableStateOf(false) }
+    var pinsDialog by remember { mutableStateOf(false) }
+    val widgetSel = remember { mutableStateListOf<String>() }
+    fun openPinsDialog() {
+        widgetSel.clear()
+        widgetSel.addAll(Prefs.widgetPinList())
+        pinsDialog = true
+    }
     val cs = MaterialTheme.colorScheme
     fun apply() = Engine.applySettings()
     LaunchedEffect(Unit) { Engine.refreshExtensions() }
@@ -163,8 +171,52 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
             item { ChoiceGroup("Websites", listOf("Auto", "Light", "Dark"), Prefs.webTheme, index = 3, count = 5) { Prefs.webTheme = it; apply() } }
             item { ToggleRow("Hide bar while scrolling", Prefs.autoHideBar, 4, 5, "Slides away as you scroll down a page, back when you scroll up") { Prefs.autoHideBar = it } }
             item {
-                SettingBlock("Text size · ${(Prefs.fontScale * 100).toInt()}%", 0, 1) {
-                    Slider(value = Prefs.fontScale, onValueChange = { Prefs.fontScale = (Math.round(it * 20) / 20f) }, onValueChangeFinished = { apply() }, valueRange = 0.7f..1.8f)
+                SettingBlock("Text size · ${Math.round(Prefs.uiTextScale * 100)}%", 0, 2) {
+                    Slider(
+                        value = Prefs.uiTextScale,
+                        onValueChange = { Prefs.uiTextScale = (Math.round(it * 20) / 20f).coerceIn(0.8f, 1.5f) },
+                        valueRange = 0.8f..1.5f,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            "Affects Ark's menus, settings and tabs, not website text. Use the menu's Zoom for pages.",
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { Prefs.uiTextScale = 1f }) { Text("Reset") }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    // Live preview: everything here is normal Compose text, so it grows and shrinks with the slider.
+                    Surface(shape = RoundedCornerShape(18.dp), color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(38.dp).clip(CircleShape).background(cs.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("Aa", style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer) }
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text("The quick brown fox", style = MaterialTheme.typography.titleMedium)
+                                Text("Jumps over the lazy dog", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                SettingBlock("Display size · ${Math.round(Prefs.uiScale * 100)}%", 1, 2) {
+                    Slider(
+                        value = Prefs.uiScale,
+                        onValueChange = { Prefs.uiScale = (Math.round(it * 20) / 20f).coerceIn(0.85f, 1.15f) },
+                        valueRange = 0.85f..1.15f,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            "Scales the spacing, bars, cards and icons around Ark's text.",
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { Prefs.uiScale = 1f }) { Text("Reset") }
+                    }
                 }
             }
 
@@ -268,7 +320,20 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
 
             item { SectionLabel("Tabs & speed") }
             item {
-                ChoiceGroup("Put idle tabs to sleep", listOf("5 min", "30 min", "2 hours", "Never"), Prefs.sleepAfter, index = 0, count = 4) { Prefs.sleepAfter = it; Browser.sleepCheck() }
+                ChoiceGroup("Put idle tabs to sleep", listOf("5 min", "30 min", "2 hours", "Never", "Custom"), Prefs.sleepAfter, index = 0, count = 5) { Prefs.sleepAfter = it; Browser.sleepCheck() }
+            }
+            if (Prefs.sleepAfter == 4) item {
+                SettingBlock("Custom idle time · ${Prefs.sleepCustomMinutes} min", 0, 1) {
+                    Slider(
+                        value = Prefs.sleepCustomMinutes.toFloat(),
+                        onValueChange = { Prefs.sleepCustomMinutes = Math.round(it).coerceIn(1, 240) },
+                        valueRange = 1f..240f,
+                    )
+                    Text(
+                        "A tab goes to sleep after this many minutes without use. Tabs playing media, on a call, private tabs and sites kept awake never sleep.",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    )
+                }
             }
             item {
                 SettingBlock("How sleeping works", 1, 4) {
@@ -290,31 +355,46 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
             }
 
             item { SectionLabel("Sites") }
-            item { ToggleRow("JavaScript", Prefs.javascript, 0, 5) { Prefs.javascript = it; apply() } }
-            item { ToggleRow("Always allow zoom", Prefs.forceZoom, 1, 5, "Pinch-zoom even when a site blocks it") { Prefs.forceZoom = it; apply() } }
-            item { ChoiceGroup("Autoplay", listOf("Allow", "No sound", "Block"), Prefs.autoplay, index = 2, count = 5) { Prefs.autoplay = it } }
-            item { ToggleRow("Desktop site by default", Prefs.desktopDefault, 3, 5) { Prefs.desktopDefault = it } }
+            item { ToggleRow("JavaScript", Prefs.javascript, 0, 6) { Prefs.javascript = it; apply() } }
+            item { ToggleRow("Always allow zoom", Prefs.forceZoom, 1, 6, "Pinch-zoom even when a site blocks it") { Prefs.forceZoom = it; apply() } }
+            item { ChoiceGroup("Autoplay", listOf("Allow", "No sound", "Block"), Prefs.autoplay, index = 2, count = 6) { Prefs.autoplay = it } }
+            item { ToggleRow("Desktop site by default", Prefs.desktopDefault, 3, 6) { Prefs.desktopDefault = it } }
             item {
                 ToggleRow(
-                    "Restore tabs on launch", Prefs.restoreTabs && !Prefs.forget, 4, 5,
+                    "Restore tabs on launch", Prefs.restoreTabs && !Prefs.forget, 4, 6,
                     if (Prefs.forget) "Off while Forget everything when closed is on" else null, enabled = !Prefs.forget,
                 ) { Prefs.restoreTabs = it }
+            }
+            item {
+                ChoiceGroup("When Ark starts", listOf("Last tab", "New tab", "Homepage"), Prefs.startupMode, index = 5, count = 6) { Prefs.startupMode = it }
+            }
+            item {
+                Text(
+                    if (Prefs.forget || !Prefs.restoreTabs) "Tabs are not restored, so Last tab opens search instead."
+                    else "Last tab returns to the page you were on. New tab opens search. Homepage opens your configured homepage.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp),
+                )
             }
 
             item { SectionLabel("Your stuff") }
             item {
                 val n = dev.vis.ark.data.Vault.logins.size
-                ClickRow("Passwords, passkeys & autofill", if (n == 0) "Save passwords, cards and addresses · passkeys" else "$n saved ${if (n == 1) "password" else "passwords"} · passkeys · cards · addresses", 0, 4) { onOpen(Screen.Passwords) }
+                ClickRow("Passwords, passkeys & autofill", if (n == 0) "Save passwords, cards and addresses · passkeys" else "$n saved ${if (n == 1) "password" else "passwords"} · passkeys · cards · addresses", 0, 5) { onOpen(Screen.Passwords) }
             }
             item {
                 // Counted off the main thread: a long history made opening Settings stutter.
                 var pages by remember { mutableStateOf<Int?>(null) }
                 val hv = HistoryStore.version.intValue
                 LaunchedEffect(hv) { pages = withContext(Dispatchers.IO) { runCatching { HistoryStore.count() }.getOrDefault(0) } }
-                ClickRow("History", pages?.let { "$it pages" } ?: "Pages you've visited", 1, 4) { onOpen(Screen.History) }
+                ClickRow("History", pages?.let { "$it pages" } ?: "Pages you've visited", 1, 5) { onOpen(Screen.History) }
             }
-            item { ClickRow("Downloads", "${Downloads.all().size} files", 2, 4) { onOpen(Screen.Downloads) } }
-            item { ClickRow("Add-ons", "${Engine.extensions.size} installed · uBlock Origin, Dark Reader…", 3, 4) { onOpen(Screen.Extensions) } }
+            item { ClickRow("Downloads", "${Downloads.all().size} files", 2, 5) { onOpen(Screen.Downloads) } }
+            item { ClickRow("Add-ons", "${Engine.extensions.size} installed · uBlock Origin, Dark Reader…", 3, 5) { onOpen(Screen.Extensions) } }
+            item {
+                val chosen = Prefs.widgetPinList().size
+                ClickRow("Pins widget", if (chosen == 0) "All pins" else "$chosen selected", 4, 5) { openPinsDialog() }
+            }
 
             item { SectionLabel("Advanced") }
             item {
@@ -418,6 +498,40 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
             TextButton({ burnDialog = false; onBack(); dev.vis.ark.browser.Fire.burn { Browser.host?.snack("Everything was erased") } }) { Text("Forget everything", color = cs.error) }
         },
         dismissButton = { TextButton({ burnDialog = false }) { Text("Cancel") } },
+    )
+    if (pinsDialog) AlertDialog(
+        onDismissRequest = { pinsDialog = false },
+        title = { Text("Pins widget") },
+        text = {
+            if (Prefs.pins.isEmpty()) {
+                Text("Pin a site from Ark’s menu first, then choose which pins appear in the widget.")
+            } else {
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(Prefs.pins) { pin ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = pin.url in widgetSel,
+                                onCheckedChange = { on -> if (on) widgetSel.add(pin.url) else widgetSel.remove(pin.url) },
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(pin.title.ifBlank { pin.url }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(pin.url, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                Text(
+                    "Leave every box unchecked to show all pins.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton({ Prefs.setWidgetPins(widgetSel.toList()); pinsDialog = false }) { Text("Save") }
+        },
+        dismissButton = { TextButton({ pinsDialog = false }) { Text("Cancel") } },
     )
 }
 
@@ -678,25 +792,24 @@ fun HistoryScreen(onBack: () -> Unit) {
 fun DownloadsScreen(activity: MainActivity, onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val list = Downloads.all()
+    val active = Downloads.active.values.sortedBy { it.startedAt }
+    val failed = Downloads.failed.toList()
     FullScreen("Downloads", onBack, actions = { IconButton(onClick = { activity.openDownloadsFolder() }) { MIcon(Sym.FolderOpen, "Open folder") } }) {
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp), modifier = Modifier.navigationBarsPadding()) {
-            val active = Downloads.active.entries.toList()
             if (active.isNotEmpty()) {
                 item { SectionLabel("In progress") }
-                items(active, key = { "a" + it.key }) { (_, v) ->
-                    Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text(v.first, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(10.dp))
-                            if (v.second < 0) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
-                            else LinearWavyProgressIndicator(progress = { v.second }, modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                }
+                items(active, key = { "a" + it.id }) { task -> DownloadTaskCard(activity, task, Modifier.animateItem()) }
+            }
+            if (failed.isNotEmpty()) {
+                item { SectionLabel("Failed") }
+                items(failed, key = { "f" + it.id }) { task -> FailedDownloadCard(activity, task, Modifier.animateItem()) }
             }
             if (list.isNotEmpty()) item { SectionLabel("Files") }
             itemsIndexed(list, key = { _, d -> d.id }) { i, d ->
-                Surface(onClick = { Downloads.open(activity, d) }, shape = segmentShape(i, list.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                Surface(
+                    onClick = { Downloads.open(activity, d) }, shape = segmentShape(i, list.size), color = cs.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).animateItem(),
+                ) {
                     Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(44.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
                             MIcon(Sym.Description, null, tint = cs.onSecondaryContainer)
@@ -705,7 +818,7 @@ fun DownloadsScreen(activity: MainActivity, onBack: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text(d.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "${android.text.format.Formatter.formatShortFileSize(activity, d.size)} · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(d.time))}",
+                                "${Downloads.formatBytes(activity, d.size)} · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(d.time))}",
                                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                             )
                         }
@@ -713,8 +826,72 @@ fun DownloadsScreen(activity: MainActivity, onBack: () -> Unit) {
                     }
                 }
             }
-            if (list.isEmpty() && active.isEmpty()) item {
+            if (list.isEmpty() && active.isEmpty() && failed.isEmpty()) item {
                 Text("Downloads you start in Ark show up here. Files are saved to your phone's Downloads folder.", color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadTaskCard(activity: MainActivity, task: Downloads.Task, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val host = remember(task.source) { runCatching { android.net.Uri.parse(task.source).host }.getOrNull()?.removePrefix("www.") ?: "" }
+    Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerHigh, modifier = modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Column(Modifier.padding(18.dp)) {
+            val isPaused = task.state == Downloads.State.PAUSED
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
+                    MIcon(if (isPaused) Sym.Refresh else Sym.Download, null, tint = cs.onSecondaryContainer)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(task.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (host.isNotBlank()) Text(host, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            val pct = task.percent
+            if (pct == null) {
+                LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+            } else {
+                LinearWavyProgressIndicator(
+                    progress = { pct / 100f },
+                    modifier = Modifier.fillMaxWidth().semantics { progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(pct / 100f, 0f..1f) },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text((if (isPaused) "Paused · " else "") + Downloads.progressText(activity, task), style = MaterialTheme.typography.bodySmall)
+            val speed = if (isPaused) "" else Downloads.speedText(activity, task)
+            if (speed.isNotBlank()) Text(speed, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { if (isPaused) Downloads.resume(activity, task.id) else Downloads.pause(activity, task.id) }) {
+                    Text(if (isPaused) "Resume" else "Pause")
+                }
+                TextButton(onClick = { Downloads.cancel(activity, task.id) }) { Text("Cancel") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FailedDownloadCard(activity: MainActivity, task: Downloads.Task, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerHigh, modifier = modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Column(Modifier.padding(start = 18.dp, end = 10.dp, top = 18.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(cs.errorContainer), contentAlignment = Alignment.Center) {
+                    MIcon(Sym.Close, null, tint = cs.onErrorContainer)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(task.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(task.error ?: "Download failed", style = MaterialTheme.typography.bodySmall, color = cs.error)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (task.canRetry) TextButton(onClick = { Downloads.retry(activity, task.id, task.source) }) { Text("Retry") }
+                TextButton(onClick = { Downloads.dismissFailed(activity, task.id) }) { Text("Dismiss") }
             }
         }
     }

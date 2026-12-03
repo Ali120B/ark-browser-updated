@@ -32,8 +32,8 @@ android {
         applicationId = "dev.vis.ark"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "1.7.0"
+        versionCode = 27
+        versionName = "1.8.0"
         buildConfigField("String", "UPDATE_REPO", "\"visiuun/ark-browser\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // -ParkIdSuffix=.base installs a second copy next to the normal one (side-by-side benchmarking).

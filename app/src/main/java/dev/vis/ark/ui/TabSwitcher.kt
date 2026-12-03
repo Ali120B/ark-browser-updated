@@ -2,7 +2,14 @@
 
 package dev.vis.ark.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -38,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +61,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -120,15 +130,20 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
 
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (list.isEmpty()) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            Modifier.size(140.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(cs.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) { MIcon(Sym.Add, null, Modifier.size(56.dp), tint = cs.onPrimaryContainer) }
-                        Spacer(Modifier.height(20.dp))
-                        val nothingFound = searching && needle.isNotEmpty()
-                        Text(if (nothingFound) "No tab matches" else if (privateMode) "No private tabs" else "No open tabs", style = MaterialTheme.typography.headlineSmall)
-                        Text(if (nothingFound) "Try a word from its title or address" else "Tap + to start browsing", color = cs.onSurfaceVariant)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = true,
+                        enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.94f),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                Modifier.size(140.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(cs.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) { MIcon(Sym.Add, null, Modifier.size(56.dp), tint = cs.onPrimaryContainer) }
+                            Spacer(Modifier.height(20.dp))
+                            val nothingFound = searching && needle.isNotEmpty()
+                            Text(if (nothingFound) "No tab matches" else if (privateMode) "No private tabs" else "No open tabs", style = MaterialTheme.typography.headlineSmall)
+                            Text(if (nothingFound) "Try a word from its title or address" else "Tap + to start browsing", color = cs.onSurfaceVariant)
+                        }
                     }
                 } else if (grid || searching) {
                     LazyVerticalGrid(
@@ -136,12 +151,26 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         items(list, key = { it.id }) { t ->
-                            TabCard(t, compact = true, onOpen = { Browser.select(t); onClose() }, onCloseTab = { Browser.close(t) })
+                            TabCard(
+                                t, compact = true, modifier = Modifier.animateItem(),
+                                onOpen = { Browser.select(t, wake = false); onClose() },
+                                onCloseTab = { Browser.close(t, wake = false) },
+                            )
                         }
                     }
                 } else {
                     val start = list.indexOfFirst { it.id == Browser.currentId }.coerceAtLeast(0)
                     val pager = rememberPagerState(initialPage = start) { list.size }
+                    // The list can shrink under the pager (a swipe-to-close, Clear, Undo). Keep the focused card
+                    // under the pager's page and slide to it in about 200 ms, so focus and card never disagree.
+                    val ids = list.map { it.id }
+                    LaunchedEffect(ids, Browser.currentId) {
+                        if (ids.isEmpty()) return@LaunchedEffect
+                        val target = ids.indexOf(Browser.currentId).coerceAtLeast(0)
+                        if (pager.currentPage != target) {
+                            pager.animateScrollToPage(target, animationSpec = tween(200, easing = FastOutSlowInEasing))
+                        }
+                    }
                     HorizontalPager(
                         state = pager,
                         contentPadding = PaddingValues(horizontal = 64.dp),
@@ -160,7 +189,18 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                             },
                             contentAlignment = Alignment.Center,
                         ) {
-                            TabCard(t, compact = false, onOpen = { Browser.select(t); onClose() }, onCloseTab = { Browser.close(t) })
+                            // The incoming card (the next tab after a close) fades and scales in instead of
+                            // snapping into the slot.
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = true,
+                                enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.92f),
+                            ) {
+                                TabCard(
+                                    t, compact = false,
+                                    onOpen = { Browser.select(t, wake = false); onClose() },
+                                    onCloseTab = { Browser.close(t, wake = false) },
+                                )
+                            }
                         }
                     }
                 }
@@ -193,20 +233,34 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
 }
 
 @Composable
-private fun TabCard(t: Tab, compact: Boolean, onOpen: () -> Unit, onCloseTab: () -> Unit) {
+private fun TabCard(
+    t: Tab,
+    compact: Boolean,
+    onOpen: () -> Unit,
+    onCloseTab: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val cs = MaterialTheme.colorScheme
     val drag = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val motion = MaterialTheme.motionScheme
+    val selected = t.id == Browser.currentId
+    val borderColor by animateColorAsState(
+        if (selected) cs.primary else Color.Transparent,
+        tween(160), label = "tabBorder",
+    )
+    val cardScale by animateFloatAsState(if (selected) 1f else 0.97f, tween(160), label = "tabScale")
     Column(
-        Modifier
+        modifier
             .offset { IntOffset(0, drag.value.roundToInt()) }
             .graphicsLayer { alpha = 1f - (-drag.value / 900f).coerceIn(0f, 0.8f) }
             .pointerInput(t.id) {
                 detectVerticalDragGestures(
                     onDragEnd = {
                         scope.launch {
-                            if (drag.value < -260f) { drag.animateTo(-2200f, motion.fastSpatialSpec()); onCloseTab() }
+                            // A short, deliberate throw: the next card's focus animation covers the rest, so the
+                            // switcher never sits on an empty slot while a sleeping tab restores.
+                            if (drag.value < -260f) { drag.animateTo(-1600f, tween(150, easing = FastOutLinearInEasing)); onCloseTab() }
                             else drag.animateTo(0f, motion.defaultSpatialSpec())
                         }
                     },
@@ -228,8 +282,10 @@ private fun TabCard(t: Tab, compact: Boolean, onOpen: () -> Unit, onCloseTab: ()
         val shape = RoundedCornerShape(if (compact) 24.dp else 40.dp)
         Surface(
             onClick = onOpen, shape = shape, color = cs.surfaceContainerHigh,
-            border = if (t.id == Browser.currentId) androidx.compose.foundation.BorderStroke(3.dp, cs.primary) else null,
-            modifier = Modifier.fillMaxWidth().aspectRatio(if (compact) 0.72f else 0.6f).semantics {
+            // Kept at 3 dp even when transparent, so gaining focus animates the colour instead of nudging layout.
+            border = androidx.compose.foundation.BorderStroke(3.dp, borderColor),
+            modifier = Modifier.fillMaxWidth().aspectRatio(if (compact) 0.72f else 0.6f)
+                .graphicsLayer { scaleX = cardScale; scaleY = cardScale }.semantics {
                 contentDescription = "Open " + t.displayTitle
                 customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Close tab") { onCloseTab(); true })
             },
