@@ -1,18 +1,22 @@
 # Firefox Sync in Ark — implementation handoff
 
-**Status:** design complete, implementation not started  
-**Owner:** Ark maintainers (visiuun)  
-**Contributor:** Ali120B (this PR)  
-**Last updated:** 2026-12-03
+**Status:** sign-in, open tabs, pins and passwords implemented; history migration pending  
+**Owner:** Ali120B (ark-browser-updated)  
+**Last updated:** 2026-12-04
 
 This document is the handoff for the Firefox Sync part of
 [#1](https://github.com/visiuun/ark-browser/issues/1). It is written so the
 maintainer — or an agent working for the maintainer — can finish the feature
 without re-deriving the design.
 
-Sync is **not** included in this PR. It cannot ship until Mozilla registers an
-OAuth client for Ark (section 2). Everything below is ready to implement once
-that client exists.
+Sign-in, open tabs, the “Ark Pins” bookmark mapping and the password store are
+implemented in `dev.vis.ark.sync`. History still lives in Ark's own database and
+is the next step (section 7).
+
+For personal testing the build uses Firefox for Android's public OAuth client
+(`fxa.clientId` in `local.properties`, not committed). That is not a legitimate
+client for a public release: Ark still needs its own Mozilla OAuth client
+(section 2) before Sync can ship.
 
 ---
 

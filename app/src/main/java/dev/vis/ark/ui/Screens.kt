@@ -76,6 +76,7 @@ import dev.vis.ark.data.HistoryEntry
 import dev.vis.ark.data.HistoryStore
 import dev.vis.ark.data.Prefs
 import dev.vis.ark.net.Net
+import dev.vis.ark.sync.FirefoxSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.mozilla.geckoview.StorageController
@@ -85,7 +86,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
 
-enum class Screen { None, Settings, History, Downloads, Extensions, Passwords }
+enum class Screen { None, Settings, History, Downloads, Extensions, Passwords, Sync, SyncedTabs }
 
 @Composable
 fun FullScreen(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
@@ -394,6 +395,20 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
             item {
                 val chosen = Prefs.widgetPinList().size
                 ClickRow("Pins widget", if (chosen == 0) "All pins" else "$chosen selected", 4, 5) { openPinsDialog() }
+            }
+
+            item { SectionLabel("Sync") }
+            item {
+                val signed = FirefoxSync.signedIn
+                ClickRow(
+                    "Firefox Sync",
+                    when {
+                        !FirefoxSync.available -> "Not configured in this build"
+                        signed -> "${FirefoxSync.email.ifBlank { Prefs.syncEmail }} · ${syncAgo(FirefoxSync.lastSync)}"
+                        else -> "Sync tabs, pins and passwords with Firefox or Zen"
+                    },
+                    0, 1,
+                ) { onOpen(Screen.Sync) }
             }
 
             item { SectionLabel("Advanced") }
@@ -968,6 +983,182 @@ fun ExtensionsScreen(onBack: () -> Unit) {
             item {
                 FilledTonalButton(onClick = { Browser.newTab("https://addons.mozilla.org/android/"); onBack() }, modifier = Modifier.padding(top = 16.dp)) {
                     Text("Browse all add-ons")
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------- Firefox Sync
+
+private fun syncAgo(ms: Long): String {
+    if (ms <= 0L) return "never synced"
+    val d = System.currentTimeMillis() - ms
+    return when {
+        d < 60_000 -> "synced just now"
+        d < 3_600_000 -> "synced ${d / 60_000} min ago"
+        d < 86_400_000 -> "synced ${d / 3_600_000} h ago"
+        else -> "synced ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))}"
+    }
+}
+
+@Composable
+fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onOpenTabs: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { FirefoxSync.init(ctx) }
+    val cs = MaterialTheme.colorScheme
+    var signOut by remember { mutableStateOf(false) }
+
+    FullScreen("Firefox Sync", onBack) {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp),
+            modifier = Modifier.navigationBarsPadding(),
+        ) {
+            item {
+                Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(20.dp)) {
+                        Text(
+                            if (FirefoxSync.signedIn) "Connected to Mozilla" else "Sync with Firefox or Zen",
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            when {
+                                !FirefoxSync.available -> "This build has no Mozilla OAuth client, so Sync is hidden."
+                                FirefoxSync.signedIn -> "${FirefoxSync.email.ifBlank { Prefs.syncEmail }} · ${syncAgo(FirefoxSync.lastSync)}"
+                                else -> "One account, end-to-end encrypted. Sign in with the same Mozilla account your desktop Firefox or Zen uses."
+                            },
+                            style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+                        )
+                        if (FirefoxSync.syncing) {
+                            Spacer(Modifier.height(10.dp))
+                            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        FirefoxSync.lastError?.let {
+                            Spacer(Modifier.height(10.dp))
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error)
+                        }
+                    }
+                }
+            }
+
+            if (!FirefoxSync.available) return@LazyColumn
+
+            if (!FirefoxSync.signedIn) {
+                item { Spacer(Modifier.height(12.dp)) }
+                item {
+                    Text(
+                        "Ark talks to the same Firefox Sync servers as Firefox and Zen, using Mozilla's own protocol. " +
+                            "Records are encrypted on this device; Mozilla stores only ciphertext. Sign-in opens accounts.firefox.com in a tab.",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                item { Spacer(Modifier.height(8.dp)) }
+                item {
+                    FilledTonalButton(
+                        onClick = { FirefoxSync.signIn(); onBack() },
+                        enabled = !FirefoxSync.syncing,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Sign in with Mozilla") }
+                }
+            } else {
+                item { Spacer(Modifier.height(12.dp)) }
+                item {
+                    FilledTonalButton(
+                        onClick = { FirefoxSync.syncNow() },
+                        enabled = !FirefoxSync.syncing,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (FirefoxSync.syncing) "Syncing…" else "Sync now") }
+                }
+                item { Spacer(Modifier.height(6.dp)) }
+                item {
+                    TextButton(onClick = { onOpenTabs() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Tabs from your other devices")
+                    }
+                }
+
+                item { SectionLabel("What syncs") }
+                val enabled = Prefs.syncEngines.split(',').filter { it.isNotBlank() }.toSet()
+                fun setEngine(engine: String, on: Boolean) {
+                    val next = enabled.toMutableSet()
+                    if (on) next += engine else next -= engine
+                    Prefs.syncEngines = listOf("tabs", "bookmarks", "passwords", "history")
+                        .filter { it in next }.joinToString(",")
+                }
+                item { ToggleRow("Open tabs", "tabs" in enabled, 0, 4, "Sleeping tabs are shared as inactive") { setEngine("tabs", it) } }
+                item { ToggleRow("Pins", "bookmarks" in enabled, 1, 4, "Stored as the “Ark Pins” bookmark folder in Firefox and Zen") { setEngine("bookmarks", it) } }
+                item { ToggleRow("Passwords", "passwords" in enabled, 2, 4, "The same encrypted password store Firefox uses") { setEngine("passwords", it) } }
+                item { ToggleRow("History", "history" in enabled, 3, 4, "Next update: Ark's history is still local", enabled = false) {} }
+
+                item { Spacer(Modifier.height(16.dp)) }
+                item { TextButton(onClick = { signOut = true }, modifier = Modifier.fillMaxWidth()) { Text("Sign out", color = cs.error) } }
+            }
+
+            item { Spacer(Modifier.height(20.dp)) }
+            item {
+                Text(
+                    "Ark does not run a sync server and never sees your data in plain text. " +
+                        "Private tabs and Fire-mode data are never uploaded.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
+        }
+    }
+
+    if (signOut) AlertDialog(
+        onDismissRequest = { signOut = false },
+        title = { Text("Sign out of Firefox Sync?") },
+        text = { Text("Ark disconnects from your Mozilla account. Local tabs, pins and passwords stay on this phone.") },
+        confirmButton = {
+            TextButton(onClick = { signOut = false; FirefoxSync.signOut() }) { Text("Sign out") }
+        },
+        dismissButton = { TextButton(onClick = { signOut = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun SyncedTabsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    LaunchedEffect(Unit) { FirefoxSync.loadDevices() }
+    FullScreen("Other devices", onBack) {
+        val devices = FirefoxSync.devices
+        if (devices.isEmpty()) {
+            Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(40.dp))
+                Text("No tabs from other devices yet", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Open Firefox or Zen on desktop with the same Mozilla account, then tap Sync now here.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp),
+                modifier = Modifier.navigationBarsPadding(),
+            ) {
+                devices.forEach { d ->
+                    item(key = "h-${d.id}") {
+                        SectionLabel("${d.name} · ${d.tabs.size} ${if (d.tabs.size == 1) "tab" else "tabs"}")
+                    }
+                    items(d.tabs) { t ->
+                        Surface(
+                            onClick = { onOpen(t.url) },
+                            shape = RoundedCornerShape(20.dp),
+                            color = cs.surfaceContainerHighest,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                        ) {
+                            Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                                Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    t.url.substringAfter("://").substringBefore('/') + if (t.inactive) " · sleeping" else "",
+                                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

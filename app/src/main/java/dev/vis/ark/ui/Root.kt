@@ -469,6 +469,11 @@ fun ArkRoot(activity: MainActivity) {
                 Screen.Downloads -> DownloadsScreen(activity, onBack = { screen = Screen.None })
                 Screen.Extensions -> ExtensionsScreen(onBack = { screen = Screen.None })
                 Screen.Passwords -> PasswordsScreen(activity, onBack = { screen = Screen.Settings })
+                Screen.Sync -> SyncScreen(activity, onBack = { screen = Screen.Settings }, onOpenTabs = { screen = Screen.SyncedTabs })
+                Screen.SyncedTabs -> SyncedTabsScreen(onBack = { screen = Screen.Sync }, onOpen = { url ->
+                    screen = Screen.None
+                    Browser.open(url, inNewTab = false)
+                })
             }
         }
 

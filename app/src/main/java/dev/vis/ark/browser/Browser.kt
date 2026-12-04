@@ -589,7 +589,10 @@ object Browser {
     private val saver = Runnable { saveNow() }
     private var lastIndex: String? = null
     /** Coalesces saves: a page reports new scroll and form state several times a second while it moves. */
-    fun save() { main.removeCallbacks(saver); main.postDelayed(saver, 1_200) }
+    fun save() {
+        main.removeCallbacks(saver); main.postDelayed(saver, 1_200)
+        dev.vis.ark.sync.FirefoxSync.tabsChanged()
+    }
 
     /** [sync] also waits until the files are on disk (leaving the app, tests). */
     fun saveNow(sync: Boolean = false) {
@@ -719,6 +722,8 @@ object Browser {
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { t.canForward = canGoForward }
 
             override fun onLoadRequest(session: GeckoSession, request: NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
+                // Firefox Accounts redirect: complete sign-in instead of loading the success page.
+                if (dev.vis.ark.sync.FirefoxSync.interceptAuthRedirect(request.uri)) return GeckoResult.deny()
                 // "Try again" on an error page: reload with a fresh DNS lookup and connection, not from cache.
                 if (request.uri == RETRY_URI) {
                     t.failedUri = null

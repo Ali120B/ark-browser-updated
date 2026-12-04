@@ -45,6 +45,7 @@ object Prefs {
             val v: T = when (def) {
                 is Boolean -> sp.getBoolean(key, def) as T
                 is Int -> sp.getInt(key, def) as T
+                is Long -> sp.getLong(key, def) as T
                 is Float -> sp.getFloat(key, def) as T
                 is String -> (sp.getString(key, def) ?: def) as T
                 else -> def
@@ -59,6 +60,7 @@ object Prefs {
                 when (value) {
                     is Boolean -> putBoolean(key, value)
                     is Int -> putInt(key, value)
+                    is Long -> putLong(key, value)
                     is Float -> putFloat(key, value)
                     is String -> putString(key, value)
                 }
@@ -147,6 +149,15 @@ object Prefs {
     val pins = mutableStateListOf<Pin>()
     var widgetPinUrls by Pref("widgetPinUrls", "") // empty = all pins; otherwise a JSON array of URLs
 
+    // Firefox Sync. The account blob itself lives in FxaStore (Keystore-encrypted), not here.
+    var syncEnabled by Pref("syncEnabled", false)
+    var syncPersistedState by Pref("syncPersistedState", "")
+    var syncLastAt by Pref("syncLastAt", 0L)
+    var syncEngines by Pref("syncEngines", "tabs,bookmarks,passwords")
+    var syncDeviceName by Pref("syncDeviceName", "")
+    var syncEmail by Pref("syncEmail", "")
+    var pinsDirty by Pref("pinsDirty", false) // pins changed locally since the last push
+
     private fun seedPins() {
         pins += listOf(
             Pin("https://en.wikipedia.org/", "Wikipedia"),
@@ -198,13 +209,20 @@ object Prefs {
     fun togglePin(url: String, title: String): Boolean {
         val existing = pins.firstOrNull { sameUrl(it.url, url) }
         return if (existing != null) {
-            pins.remove(existing); savePins(); false
+            pins.remove(existing); savePins(); pinsDirty = true; false
         } else {
-            pins.add(Pin(url, title.ifBlank { url })); savePins(); true
+            pins.add(Pin(url, title.ifBlank { url })); savePins(); pinsDirty = true; true
         }
     }
 
-    fun removePin(pin: Pin) { pins.remove(pin); savePins() }
+    fun removePin(pin: Pin) { pins.remove(pin); savePins(); pinsDirty = true }
+
+    /** Replaces the pins from a sync pull, without marking them dirty (they came from the server). */
+    fun setPins(list: List<Pin>) {
+        pins.clear(); pins.addAll(list); savePins()
+    }
+
+    fun samePinUrl(a: String, b: String) = sameUrl(a, b)
 
     private fun sameUrl(a: String, b: String) = a.trimEnd('/') == b.trimEnd('/')
 
