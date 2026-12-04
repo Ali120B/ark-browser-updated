@@ -97,7 +97,7 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
     val needle = query.trim()
     val spaceFilter = if (privateMode) 0L else Prefs.activeSpace
     val list = Browser.tabs.filter {
-        it.private == privateMode && it.space == spaceFilter &&
+        it.private == privateMode && (spaceFilter == 0L || it.space == spaceFilter) &&
             (!searching || needle.isEmpty() || it.title.contains(needle, true) || it.url.contains(needle, true))
     }
     fun spaceOf(t: Tab): Space? = Prefs.spaces.firstOrNull { it.id == t.space }
@@ -266,13 +266,13 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
     if (newSpace) SpaceDialog(
         editing = null,
         onDismiss = { newSpace = false },
-        onSave = { name, color -> Prefs.addSpace(name, color)?.let { Prefs.activeSpace = it.id }; newSpace = false },
+        onSave = { name, color, emoji -> Prefs.addSpace(name, color, emoji)?.let { Prefs.activeSpace = it.id }; newSpace = false },
     )
     editSpace?.let { sp ->
         SpaceDialog(
             editing = sp,
             onDismiss = { editSpace = null },
-            onSave = { name, color -> Prefs.updateSpace(sp.copy(name = name, color = color)); editSpace = null },
+            onSave = { name, color, emoji -> Prefs.updateSpace(sp.copy(name = name, color = color, emoji = emoji.trim().take(4))); editSpace = null },
             onDelete = { Prefs.removeSpace(sp.id); editSpace = null },
         )
     }
@@ -312,10 +312,10 @@ private fun SpaceRow(
     onNew: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    // Floats centred above the new-tab pill; adding a space shifts the row left. The + disappears at five.
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (spaces.isNotEmpty()) {
@@ -338,16 +338,19 @@ private fun SpaceRow(
                     .combinedClickable(onClick = { onPick(sp.id) }, onLongClick = { onEdit(sp) }),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    sp.name.take(1).uppercase(),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (selected) Color.White else cs.onSurface,
-                )
+                if (sp.emoji.isNotBlank()) {
+                    Text(sp.emoji, style = MaterialTheme.typography.titleMedium)
+                } else {
+                    Text(
+                        sp.name.take(1).uppercase(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (selected) Color.White else cs.onSurface,
+                    )
+                }
             }
         }
-        Surface(
+        if (spaces.size < 5) Surface(
             onClick = onNew,
-            enabled = spaces.size < 5,
             shape = CircleShape,
             color = cs.surfaceContainerHighest,
             modifier = Modifier.size(44.dp),
@@ -358,9 +361,10 @@ private fun SpaceRow(
 }
 
 @Composable
-private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String, Int) -> Unit, onDelete: (() -> Unit)? = null) {
+private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String, Int, String) -> Unit, onDelete: (() -> Unit)? = null) {
     var name by remember { mutableStateOf(editing?.name ?: "") }
     var color by remember { mutableStateOf(editing?.color ?: 0) }
+    var emoji by remember { mutableStateOf(editing?.emoji ?: "") }
     val cs = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -372,6 +376,22 @@ private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String,
                     label = { Text("Name") }, placeholder = { Text("Work, Recipes…") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = emoji, onValueChange = { if (it.length <= 4) emoji = it },
+                    label = { Text("Icon (optional)") }, placeholder = { Text("💼 🍳 📚") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("💼", "🍳", "📚", "🎮", "🌙", "❤️", "⚽", "✈️").forEach { e ->
+                        Box(
+                            Modifier.size(32.dp).clip(CircleShape).background(cs.surfaceContainerHigh)
+                                .clickable { emoji = e },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(e, style = MaterialTheme.typography.titleSmall) }
+                    }
+                }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     repeat(SpacePalette.size) { i ->
@@ -389,7 +409,7 @@ private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String,
                 Text("Spaces stay on this phone. Their tabs and pins are not synced.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(name, color) }) { Text(if (editing == null) "Create" else "Save") } },
+        confirmButton = { TextButton(onClick = { onSave(name, color, emoji) }) { Text(if (editing == null) "Create" else "Save") } },
         dismissButton = {
             Row {
                 if (onDelete != null) TextButton(onClick = onDelete) { Text("Delete", color = cs.error) }
@@ -446,19 +466,6 @@ private fun TabCard(
             )
             // A sleeping tab: its page isn't loaded, it comes back when you open it.
             if (t.asleep) MIcon(Sym.Bedtime, "Asleep", Modifier.padding(horizontal = 4.dp).size(if (compact) 15.dp else 18.dp), tint = cs.onSurfaceVariant)
-            if (onMoveSpace != null) {
-                Box(
-                    Modifier.size(if (compact) 30.dp else 36.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onMoveSpace),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier.size(if (compact) 14.dp else 16.dp).clip(CircleShape)
-                            .background(space?.let { SpaceColor(it.color) } ?: cs.outlineVariant),
-                    )
-                }
-            }
             if (compact) IconButton(onClick = onCloseTab, modifier = Modifier.size(48.dp)) { MIcon(Sym.Close, "Close tab", Modifier.size(20.dp), tint = cs.onSurfaceVariant) }
         }
         val shape = RoundedCornerShape(if (compact) 24.dp else 40.dp)
@@ -479,12 +486,30 @@ private fun TabCard(
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.vis.ark.data.SessionStore.loadThumb(t.id) }?.let { thumb = it }
             }
             val shown = thumb
-            if (shown != null) Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-            else Box(contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Favicon(t.favicon, t.host, if (compact) 56.dp else 88.dp, shape = MaterialShapes.Cookie9Sided.toShape(), container = cs.primaryContainer)
-                    Spacer(Modifier.height(14.dp))
-                    Text(t.host, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            Box(Modifier.fillMaxSize()) {
+                if (shown != null) Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Favicon(t.favicon, t.host, if (compact) 56.dp else 88.dp, shape = MaterialShapes.Cookie9Sided.toShape(), container = cs.primaryContainer)
+                        Spacer(Modifier.height(14.dp))
+                        Text(t.host, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                // Space badge in the top-left corner: emoji when set, otherwise its colour. Tap to move the tab.
+                if (onMoveSpace != null) {
+                    Box(
+                        Modifier.align(Alignment.TopStart).padding(8.dp)
+                            .size(if (compact) 26.dp else 30.dp).clip(CircleShape)
+                            .background(cs.surfaceContainerHighest.copy(alpha = 0.94f))
+                            .clickable(onClick = onMoveSpace),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!space?.emoji.isNullOrBlank()) Text(space.emoji, style = MaterialTheme.typography.labelMedium)
+                        else Box(
+                            Modifier.size(if (compact) 12.dp else 14.dp).clip(CircleShape)
+                                .background(space?.let { SpaceColor(it.color) } ?: cs.outline),
+                        )
+                    }
                 }
             }
         }

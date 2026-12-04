@@ -13,7 +13,7 @@ import kotlin.reflect.KProperty
 data class Pin(val url: String, val title: String, val space: Long = 0L)
 
 /** A named, colored tab group with its own pins. Never synced. */
-data class Space(val id: Long, val name: String, val color: Int)
+data class Space(val id: Long, val name: String, val color: Int, val emoji: String = "")
 
 /** App settings, backed by SharedPreferences and exposed as Compose state. */
 object Prefs {
@@ -166,21 +166,21 @@ object Prefs {
         val arr = runCatching { JSONArray(sp.getString("spaces", "[]")) }.getOrDefault(JSONArray())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            spaces += Space(o.optLong("id", i + 1L), o.optString("name", "Space"), o.optInt("color", i))
+            spaces += Space(o.optLong("id", i + 1L), o.optString("name", "Space"), o.optInt("color", i), o.optString("emoji", ""))
         }
     }
 
     fun saveSpaces() {
         val arr = JSONArray()
-        spaces.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)) }
+        spaces.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color).put("emoji", it.emoji)) }
         sp.edit { putString("spaces", arr.toString()) }
     }
 
     /** Creates a space; returns null at the five-space limit. */
-    fun addSpace(name: String, color: Int): Space? {
+    fun addSpace(name: String, color: Int, emoji: String = ""): Space? {
         if (spaces.size >= 5) return null
         val id = (spaces.maxOfOrNull { it.id } ?: 0L) + 1L
-        val s = Space(id, name.trim().ifBlank { "Space ${spaces.size + 1}" }.take(24), color)
+        val s = Space(id, name.trim().ifBlank { "Space ${spaces.size + 1}" }.take(24), color, emoji.trim().take(4))
         spaces += s; saveSpaces(); return s
     }
 
