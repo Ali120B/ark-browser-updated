@@ -59,7 +59,10 @@ Required values:
 
 The redirect URI must be an HTTPS page (or Mozilla-hosted success URL) that
 Ark opens in a tab and intercepts in `NavigationDelegate.onLoadRequest`. A
-custom scheme is not accepted for scoped keys.
+custom scheme is not accepted for scoped keys. No domain is needed if Mozilla
+registers the standard success page,
+`https://accounts.firefox.com/oauth/success/<client_id>` — that is what Firefox
+for Android itself uses.
 
 ### Ready-to-send registration request
 
@@ -81,8 +84,12 @@ custom scheme is not accepted for scoped keys.
 > **Privacy policy:** <link>  
 > **Contact:** <maintainer email>
 
-Fill in `<ark-domain>`, the privacy policy and the contact address before
-sending. Mozilla review is external and typically takes 1–2 weeks.
+Request it as a Jira issue in the **FXA** project on
+<https://mozilla-hub.atlassian.net> (Mozilla moved OAuth client registration
+from Bugzilla to Jira). State that this is a native Android browser, that no
+webhook is possible, and ask for the Mozilla-hosted success URL as the redirect
+so no domain is required. Fill in the privacy policy and the contact address
+before sending. Mozilla review is external and typically takes 1–2 weeks.
 
 Until the client exists, develop against a test client and keep the feature
 behind `BuildConfig.FXA_CLIENT_ID != ""`.

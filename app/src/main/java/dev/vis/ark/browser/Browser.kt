@@ -723,7 +723,11 @@ object Browser {
 
             override fun onLoadRequest(session: GeckoSession, request: NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
                 // Firefox Accounts redirect: complete sign-in instead of loading the success page.
-                if (dev.vis.ark.sync.FirefoxSync.interceptAuthRedirect(request.uri)) return GeckoResult.deny()
+                if (dev.vis.ark.sync.FirefoxSync.interceptAuthRedirect(request.uri)) {
+                    // The sign-in tab has done its job; close it once the code is consumed.
+                    main.postDelayed({ if (tabs.contains(t)) close(t, undoable = false) }, 400)
+                    return GeckoResult.deny()
+                }
                 // "Try again" on an error page: reload with a fresh DNS lookup and connection, not from cache.
                 if (request.uri == RETRY_URI) {
                     t.failedUri = null
