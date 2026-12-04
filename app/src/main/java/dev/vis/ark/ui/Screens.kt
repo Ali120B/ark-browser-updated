@@ -63,6 +63,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,7 +107,12 @@ fun FullScreen(title: String, onBack: () -> Unit, actions: @Composable () -> Uni
 // ======================================================================= Settings
 
 @Composable
-fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) -> Unit) {
+fun SettingsScreen(
+    activity: MainActivity,
+    state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    onBack: () -> Unit,
+    onOpen: (Screen) -> Unit,
+) {
     var engineDialog by remember { mutableStateOf(false) }
     var dohDialog by remember { mutableStateOf(false) }
     var clearDialog by remember { mutableStateOf(false) }
@@ -125,7 +132,7 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
     LaunchedEffect(Unit) { Engine.refreshExtensions() }
 
     FullScreen("Settings", onBack) {
-        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp), modifier = Modifier.navigationBarsPadding()) {
+        LazyColumn(state = state, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp), modifier = Modifier.navigationBarsPadding()) {
             if (updatePending()) {
                 item { UpdateCard(onOpenPage = { Browser.open(it, inNewTab = true); onBack() }) }
                 item { Spacer(Modifier.height(12.dp)) }
@@ -555,7 +562,20 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
 
 @Composable
 private fun ThemeStudioDialog(onDismiss: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
+    val customNow = arkCustomAccent() ?: Color(0xFF8E3F63)
+    val hsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(customNow.toArgb(), it) } }
+    var custom by remember { mutableStateOf(Prefs.accentColor == -1) }
+    var hue by remember { mutableStateOf(hsv[0]) }
+    var sat by remember { mutableStateOf(hsv[1]) }
+    var value by remember { mutableStateOf(hsv[2].coerceAtLeast(0.35f)) }
+
+    fun applyCustom() {
+        val c = Color.hsv(hue, sat, value)
+        Prefs.accentCustom = c.toArgb().toLong() and 0xFFFFFFFFL
+        Prefs.accentColor = -1
+        custom = true
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Theme studio") },
@@ -569,8 +589,18 @@ private fun ThemeStudioDialog(onDismiss: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (i in 5..8) AccSwatch(i)
+                    CustomSwatch(custom, customNow) { custom = true; Prefs.accentColor = -1 }
                 }
-                Spacer(Modifier.height(18.dp))
+                if (custom) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("Hue · ${Math.round(hue)}°", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = hue, onValueChange = { hue = it; applyCustom() }, valueRange = 0f..360f)
+                    Text("Saturation · ${Math.round(sat * 100)}%", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = sat, onValueChange = { sat = it; applyCustom() }, valueRange = 0f..1f)
+                    Text("Brightness · ${Math.round(value * 100)}%", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = value, onValueChange = { value = it; applyCustom() }, valueRange = 0.2f..1f)
+                }
+                Spacer(Modifier.height(16.dp))
                 Text("Corner roundness · ${Math.round(Prefs.cornerScale * 100)}%", style = MaterialTheme.typography.titleSmall)
                 Slider(
                     value = Prefs.cornerScale,
@@ -583,25 +613,27 @@ private fun ThemeStudioDialog(onDismiss: () -> Unit) {
                     onValueChange = { Prefs.barOpacity = (Math.round(it * 20) / 20f).coerceIn(0.45f, 1f) },
                     valueRange = 0.45f..1f,
                 )
-                Text("Wallpaper blend · ${Math.round(Prefs.wallpaperBlend * 100)}%", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Tints Ark's cards and bars with the accent colour.",
-                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                )
-                Slider(
-                    value = Prefs.wallpaperBlend,
-                    onValueChange = { Prefs.wallpaperBlend = (Math.round(it * 20) / 20f).coerceIn(0f, 1f) },
-                    valueRange = 0f..1f,
-                )
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         dismissButton = {
             TextButton(onClick = {
-                Prefs.accentColor = 0; Prefs.cornerScale = 1f; Prefs.barOpacity = 1f; Prefs.wallpaperBlend = 0f
+                Prefs.accentColor = 0; Prefs.accentCustom = 0L; Prefs.cornerScale = 1f; Prefs.barOpacity = 1f
+                custom = false
             }) { Text("Reset") }
         },
     )
+}
+
+@Composable
+private fun CustomSwatch(selected: Boolean, color: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).background(color).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) MIcon(Sym.Check, "Custom accent selected", Modifier.size(20.dp), tint = Color.White)
+        else Text("＋", style = MaterialTheme.typography.titleMedium, color = Color.White)
+    }
 }
 
 @Composable
@@ -612,8 +644,8 @@ private fun AccSwatch(index: Int) {
         Modifier.size(40.dp).clip(CircleShape).background(color).clickable { Prefs.accentColor = index },
         contentAlignment = Alignment.Center,
     ) {
-        if (index == 0) Text("A", style = MaterialTheme.typography.titleMedium, color = androidx.compose.ui.graphics.Color.White)
-        else if (selected) MIcon(Sym.Check, "Selected accent", Modifier.size(20.dp), tint = androidx.compose.ui.graphics.Color.White)
+        if (index == 0) Text("A", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        else if (selected) MIcon(Sym.Check, "Selected accent", Modifier.size(20.dp), tint = Color.White)
     }
 }
 

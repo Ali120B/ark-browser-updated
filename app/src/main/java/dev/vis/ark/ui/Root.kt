@@ -88,6 +88,7 @@ fun ArkRoot(activity: MainActivity) {
     var lastSheet by remember { mutableStateOf<Sheet?>(null) }
     var screen by remember { mutableStateOf(Screen.None) }
     var switcher by remember { mutableStateOf(false) }
+    val settingsScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     var finding by remember { mutableStateOf(false) }
     var gecko by remember { mutableStateOf<GeckoView?>(null) }
     val tab = Browser.current
@@ -470,7 +471,7 @@ fun ArkRoot(activity: MainActivity) {
         ) { sc ->
             when (sc) {
                 Screen.None -> Box(Modifier)
-                Screen.Settings -> SettingsScreen(activity, onBack = { screen = Screen.None }, onOpen = { screen = it })
+                Screen.Settings -> SettingsScreen(activity, state = settingsScroll, onBack = { screen = Screen.None }, onOpen = { screen = it })
                 Screen.History -> HistoryScreen(onBack = { screen = Screen.None })
                 Screen.Downloads -> DownloadsScreen(activity, onBack = { screen = Screen.None })
                 Screen.Extensions -> ExtensionsScreen(onBack = { screen = Screen.None })

@@ -82,7 +82,7 @@ object Prefs {
     var accentColor by Pref("accentColor", 0)      // 0 = Ark default, otherwise an index into ThemeAccents
     var cornerScale by Pref("cornerScale", 1f)     // 0.4 square-ish … 1.6 very round
     var barOpacity by Pref("barOpacity", 1f)       // how solid the bottom bar looks
-    var wallpaperBlend by Pref("wallpaperBlend", 0f) // tint Ark's surfaces with the accent
+    var accentCustom by Pref("accentCustom", 0L)   // ARGB when accentColor == -1
 
     // Search
     var searchEngine by Pref("searchEngine", "duckduckgo")

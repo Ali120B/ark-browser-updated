@@ -74,7 +74,9 @@ fun BottomBar(
     val cs = MaterialTheme.colorScheme
     val private = tab?.private == true
     val solid = if (private) cs.tertiaryContainer else cs.surfaceContainer
-    val target = solid.copy(alpha = Prefs.barOpacity.coerceIn(0.45f, 1f)).compositeOver(cs.surface)
+    // Below 100% the bar shows the accent tint through it (the page sits behind a solid window here,
+    // so blending toward the accent is what makes the slider visible and useful).
+    val target = solid.copy(alpha = Prefs.barOpacity.coerceIn(0.45f, 1f)).compositeOver(cs.primaryContainer)
     val bg by animateColorAsState(target, label = "bar")
     Column(
         Modifier

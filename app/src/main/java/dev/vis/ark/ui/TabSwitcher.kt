@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -365,33 +366,37 @@ private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String,
     var name by remember { mutableStateOf(editing?.name ?: "") }
     var color by remember { mutableStateOf(editing?.color ?: 0) }
     var emoji by remember { mutableStateOf(editing?.emoji ?: "") }
+    var picking by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (editing == null) "New space" else "Edit space") },
         text = {
             Column {
+                // Icon first: a round picker with the chosen emoji, labelled to its right.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape)
+                            .background(if (emoji.isBlank()) SpaceColor(color).copy(alpha = 0.22f) else cs.surfaceContainerHigh)
+                            .clickable { picking = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (emoji.isBlank()) MIcon(Sym.Add, "Pick an icon", Modifier.size(22.dp), tint = cs.onSurfaceVariant)
+                        else Text(emoji, style = MaterialTheme.typography.headlineSmall)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Icon", style = MaterialTheme.typography.titleMedium)
+                        Text("Optional — tap to pick an emoji", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
+                    if (emoji.isNotBlank()) TextButton(onClick = { emoji = "" }) { Text("Clear") }
+                }
+                Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = name, onValueChange = { if (it.length <= 24) name = it },
                     label = { Text("Name") }, placeholder = { Text("Work, Recipes…") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = emoji, onValueChange = { if (it.length <= 4) emoji = it },
-                    label = { Text("Icon (optional)") }, placeholder = { Text("💼 🍳 📚") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("💼", "🍳", "📚", "🎮", "🌙", "❤️", "⚽", "✈️").forEach { e ->
-                        Box(
-                            Modifier.size(32.dp).clip(CircleShape).background(cs.surfaceContainerHigh)
-                                .clickable { emoji = e },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(e, style = MaterialTheme.typography.titleSmall) }
-                    }
-                }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     repeat(SpacePalette.size) { i ->
@@ -416,6 +421,57 @@ private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String,
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },
+    )
+    if (picking) EmojiPickerDialog(onDismiss = { picking = false }) { e -> emoji = e; picking = false }
+}
+
+private val SpaceEmojis: List<List<String>> = listOf(
+    "😀 😃 😄 😁 😆 😅 😂 🙂 😉 😊 😇 🥰 😍 🤩 😘 😎 🤓 🥳 😏 😒 🙄 😬 😴 🤔 🤗 🤭 😷 🤒 🥵 🥶 😵 🤯",
+    "👋 🤚 ✋ 👌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ 👍 👎 ✊ 👊 👏 🙌 👐 🤝 🙏 💪 🧠 👀",
+    "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🦆 🦅 🦉 🦄 🐝 🐛 🦋 🐌 🐞 🐢 🐍 🐙 🦀 🐬 🐳 🦈 🌵 🌲 🌳 🌴 🌱 🌿 🍀 🌷 🌹 🌺 🌸 🌼 🌻",
+    "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🥑 🥦 🥕 🌽 🍞 🧀 🥚 🍳 🥓 🍔 🍟 🍕 🌮 🍝 🍜 🍲 🍣 🍱 🍙 🍚 🍧 🍨 🍦 🍰 🎂 🍭 🍫 🍿 🍩 🍪 ☕ 🍵 🧋",
+    "⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🏒 🏑 🥅 ⛳ 🏹 🎣 🥊 🥋 🛹 🛼 🎿 🏂 🏋️ 🤸 ⛹️ 🏌️ 🏇 🧘 🏄 🏊 🚴",
+    "🚗 🚕 🚙 🚌 🚎 🚓 🚑 🚒 🚐 🚚 🛴 🚲 🛵 🏍️ 🚂 🚄 🚈 🚉 ✈️ 🛫 🛬 🚀 🛸 🚁 ⛵ 🚤 🛳️ 🚢",
+    "⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 🕹️ 💾 💿 📷 📸 📹 🎥 📞 📺 📻 🎧 🎤 🎼 🎹 🥁 🎸 🎻 🎨 🖌️ ✏️ 📝 📖 📚 📕 🔖 📌 📎 ✂️ 🗑️ 🔒 🔓 🔑 🛠️ 🔧 🔨 ⚙️ 🧲 💣 🔪 🛡️ 💎 💰 💳 🧸 🎁 🎈 🎀 🪄",
+    "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 💕 💞 💓 💗 💖 ☮️ ✝️ ☪️ ☸️ ✡️ ☯️ ⚛️ ⚠️ ✅ ❌ ❓ ❗ 💯 🔥 ⭐ 🌟 ✨ ⚡ 🌈 ☀️ 🌙",
+    "🏁 🚩 🎌 🏳️ 🏳️‍🌈 🏴‍☠️",
+).map { it.split(' ').filter(String::isNotBlank) }
+
+@Composable
+private fun EmojiPickerDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Space icon") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = typed, onValueChange = { typed = it.take(6) },
+                    label = { Text("Type an emoji") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(8),
+                    modifier = Modifier.heightIn(max = 300.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(SpaceEmojis.flatten()) { e ->
+                        Box(
+                            Modifier.size(38.dp).clip(CircleShape).clickable { onPick(e) },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(e, style = MaterialTheme.typography.titleMedium) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (typed.isNotBlank()) onPick(typed.trim()) else onDismiss() }) {
+                Text(if (typed.isBlank()) "Close" else "Use")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -468,12 +524,13 @@ private fun TabCard(
             if (t.asleep) MIcon(Sym.Bedtime, "Asleep", Modifier.padding(horizontal = 4.dp).size(if (compact) 15.dp else 18.dp), tint = cs.onSurfaceVariant)
             if (compact) IconButton(onClick = onCloseTab, modifier = Modifier.size(48.dp)) { MIcon(Sym.Close, "Close tab", Modifier.size(20.dp), tint = cs.onSurfaceVariant) }
         }
-        val shape = RoundedCornerShape(if (compact) 24.dp else 40.dp)
+        val shape = RoundedCornerShape(arkCorner(if (compact) 24.dp else 40.dp))
+        Box(Modifier.fillMaxWidth().aspectRatio(if (compact) 0.72f else 0.6f)) {
         Surface(
             onClick = onOpen, shape = shape, color = cs.surfaceContainerHigh,
             // Kept at 3 dp even when transparent, so gaining focus animates the colour instead of nudging layout.
             border = androidx.compose.foundation.BorderStroke(3.dp, borderColor),
-            modifier = Modifier.fillMaxWidth().aspectRatio(if (compact) 0.72f else 0.6f)
+            modifier = Modifier.fillMaxSize()
                 .graphicsLayer { scaleX = cardScale; scaleY = cardScale }.semantics {
                 contentDescription = "Open " + t.displayTitle
                 customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Close tab") { onCloseTab(); true })
@@ -495,23 +552,25 @@ private fun TabCard(
                         Text(t.host, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                // Space badge in the top-left corner: emoji when set, otherwise its colour. Tap to move the tab.
-                if (onMoveSpace != null) {
-                    Box(
-                        Modifier.align(Alignment.TopStart).padding(8.dp)
-                            .size(if (compact) 26.dp else 30.dp).clip(CircleShape)
-                            .background(cs.surfaceContainerHighest.copy(alpha = 0.94f))
-                            .clickable(onClick = onMoveSpace),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (!space?.emoji.isNullOrBlank()) Text(space.emoji, style = MaterialTheme.typography.labelMedium)
-                        else Box(
-                            Modifier.size(if (compact) 12.dp else 14.dp).clip(CircleShape)
-                                .background(space?.let { SpaceColor(it.color) } ?: cs.outline),
-                        )
-                    }
-                }
             }
+        }
+        // Space badge at the card's top-left, above the rounded thumbnail: emoji, or its colour.
+        // Tapping it moves the tab, which is also the only place a space can be picked.
+        if (onMoveSpace != null) {
+            Box(
+                Modifier.align(Alignment.TopStart).padding(10.dp)
+                    .size(if (compact) 28.dp else 32.dp).clip(CircleShape)
+                    .background(cs.surfaceContainerHighest.copy(alpha = 0.95f))
+                    .clickable(onClick = onMoveSpace),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!space?.emoji.isNullOrBlank()) Text(space.emoji, style = MaterialTheme.typography.labelLarge)
+                else Box(
+                    Modifier.size(if (compact) 13.dp else 15.dp).clip(CircleShape)
+                        .background(space?.let { SpaceColor(it.color) } ?: cs.outline),
+                )
+            }
+        }
         }
     }
 }
