@@ -23,7 +23,13 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - uses: android-actions/setup-android@v3
+      # ubuntu-latest already ships the Android SDK with accepted licenses; setup-android@v3
+      # currently fails on `sdkmanager tools`. Gradle installs any missing platform itself.
+      - name: Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
       # With keystore secrets: a signed release APK. Without them: a signed debug APK, so the
       # release asset is always installable. Add ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS,
