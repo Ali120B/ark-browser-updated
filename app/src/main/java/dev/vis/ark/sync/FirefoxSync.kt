@@ -312,7 +312,9 @@ object FirefoxSync {
                 tabsStore?.let { runCatching { it.setLocalTabs(tabRecords) } }
                 val access = a.getAccessToken(SCOPE) ?: error("Sign in again")
                 val key = access.key ?: error("No sync key")
-                val engines = Prefs.syncEngines.split(',').map { it.trim() }.filter { it.isNotBlank() }
+                // History is deliberately never synced: Ark is privacy-focused and keeps it on-device.
+                val engines = Prefs.syncEngines.split(',').map { it.trim() }
+                    .filter { it in setOf("tabs", "bookmarks", "passwords") }
                 if (engines.isEmpty()) error("No data types selected")
                 val deviceId = runCatching { a.getCurrentDeviceId() }.getOrNull()
                     ?: a.initializeDevice(deviceName(), DeviceType.MOBILE, listOf(DeviceCapability.SEND_TAB)).id
@@ -377,7 +379,7 @@ object FirefoxSync {
             }
             runCatching { w.deleteBookmarkNode(guid) }
         }
-        Prefs.pins.forEachIndexed { i, p ->
+        Prefs.globalPins().forEachIndexed { i, p ->
             runCatching { w.createBookmarkItem(folder, p.url, p.title, i.toUInt()) }
         }
         Prefs.pinsDirty = false
@@ -395,21 +397,21 @@ object FirefoxSync {
         val tree = w.getBookmarksTree(folder, false) as? BookmarkItem.Folder ?: return
         val remote = tree.f.childNodes.orEmpty().filterIsInstance<BookmarkItem.Bookmark>()
             .map { Pin(it.b.url.orEmpty(), it.b.title.orEmpty().ifBlank { it.b.url.orEmpty() }) }
-        if (remote.isEmpty() && Prefs.pins.isNotEmpty()) {
+        if (remote.isEmpty() && Prefs.globalPins().isNotEmpty()) {
             Prefs.pinsDirty = true
             pushPins()
             return
         }
-        val local = Prefs.pins.toList()
+        val local = Prefs.globalPins()
         if (local.isEmpty()) {
-            Prefs.setPins(remote)
+            Prefs.setGlobalPins(remote)
             Prefs.pinsDirty = false
             return
         }
         // Merge instead of replacing: pins added on this phone while offline must survive, and pins
         // added in Firefox/Zen must appear here. Local order and titles win for the same URL.
         val merged = local + remote.filter { r -> local.none { Prefs.samePinUrl(it.url, r.url) } }
-        Prefs.setPins(merged)
+        Prefs.setGlobalPins(merged)
         if (merged.size != remote.size) {
             Prefs.pinsDirty = true
             pushPins()

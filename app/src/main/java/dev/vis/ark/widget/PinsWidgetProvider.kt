@@ -17,7 +17,7 @@ class PinsWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val views = RemoteViews(context.packageName, R.layout.widget_pins)
         val selected = Prefs.widgetPinList()
-        val pins = Prefs.pins.filter { selected.isEmpty() || it.url in selected }.take(8)
+        val pins = Prefs.pins.filter { it.space == 0L && (selected.isEmpty() || it.url in selected) }.take(8)
         val hideTitles = Prefs.appLock
         views.setViewVisibility(
             R.id.widget_pins_empty,

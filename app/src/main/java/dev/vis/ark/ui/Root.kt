@@ -447,6 +447,12 @@ fun ArkRoot(activity: MainActivity) {
             }
         }
 
+        // ---- Browse for me: one cited answer from several pages
+        val browsing = dev.vis.ark.browser.BrowseForMe.state
+        ArcSheet(browsing !is dev.vis.ark.browser.BrowseForMe.State.Idle, onDismiss = { dev.vis.ark.browser.BrowseForMe.close() }) {
+            BrowseContent()
+        }
+
         // ---- Long-press context menu
         val ctxReq = Browser.prompts.firstOrNull() as? Req.Context
         var lastCtx by remember { mutableStateOf<Req.Context?>(null) }
@@ -469,7 +475,7 @@ fun ArkRoot(activity: MainActivity) {
                 Screen.Downloads -> DownloadsScreen(activity, onBack = { screen = Screen.None })
                 Screen.Extensions -> ExtensionsScreen(onBack = { screen = Screen.None })
                 Screen.Passwords -> PasswordsScreen(activity, onBack = { screen = Screen.Settings })
-                Screen.Sync -> SyncScreen(activity, onBack = { screen = Screen.Settings }, onOpenTabs = { screen = Screen.SyncedTabs })
+                Screen.Sync -> SyncScreen(activity, onBack = { screen = Screen.Settings }, onClose = { screen = Screen.None }, onOpenTabs = { screen = Screen.SyncedTabs })
                 Screen.SyncedTabs -> SyncedTabsScreen(onBack = { screen = Screen.Sync }, onOpen = { url ->
                     screen = Screen.None
                     Browser.open(url, inNewTab = false)

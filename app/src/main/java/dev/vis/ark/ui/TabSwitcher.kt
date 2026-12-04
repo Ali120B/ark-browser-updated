@@ -10,9 +10,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,13 +40,16 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.IconButton
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
@@ -70,6 +77,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.offset
 import dev.vis.ark.browser.Browser
+import dev.vis.ark.data.Prefs
+import dev.vis.ark.data.Space
 import dev.vis.ark.browser.Tab
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
@@ -82,8 +91,16 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
     var grid by rememberSaveable { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    var newSpace by remember { mutableStateOf(false) }
+    var editSpace by remember { mutableStateOf<Space?>(null) }
+    var moveTab by remember { mutableStateOf<Tab?>(null) }
     val needle = query.trim()
-    val list = Browser.tabs.filter { it.private == privateMode && (!searching || needle.isEmpty() || it.title.contains(needle, true) || it.url.contains(needle, true)) }
+    val spaceFilter = if (privateMode) 0L else Prefs.activeSpace
+    val list = Browser.tabs.filter {
+        it.private == privateMode && it.space == spaceFilter &&
+            (!searching || needle.isEmpty() || it.title.contains(needle, true) || it.url.contains(needle, true))
+    }
+    fun spaceOf(t: Tab): Space? = Prefs.spaces.firstOrNull { it.id == t.space }
 
     Box(
         Modifier
@@ -155,6 +172,8 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                                 t, compact = true, modifier = Modifier.animateItem(),
                                 onOpen = { Browser.select(t, wake = false); onClose() },
                                 onCloseTab = { Browser.close(t, wake = false) },
+                                space = spaceOf(t),
+                                onMoveSpace = if (Prefs.spaces.isEmpty()) null else ({ moveTab = t }),
                             )
                         }
                     }
@@ -199,11 +218,24 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
                                     t, compact = false,
                                     onOpen = { Browser.select(t, wake = false); onClose() },
                                     onCloseTab = { Browser.close(t, wake = false) },
+                                    space = spaceOf(t),
+                                    onMoveSpace = if (Prefs.spaces.isEmpty()) null else ({ moveTab = t }),
                                 )
                             }
                         }
                     }
                 }
+            }
+
+            // Spaces: local tab groups, above the bottom bar. Hidden in private mode.
+            if (!privateMode && (Prefs.spaces.isNotEmpty() || true)) {
+                SpaceRow(
+                    spaces = Prefs.spaces,
+                    active = Prefs.activeSpace,
+                    onPick = { id -> Prefs.activeSpace = if (Prefs.activeSpace == id) 0L else id },
+                    onEdit = { editSpace = it },
+                    onNew = { newSpace = true },
+                )
             }
 
             // Bottom bar: view mode · new tab · clear all (Arc's switcher layout)
@@ -230,6 +262,141 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
             }
         }
     }
+
+    if (newSpace) SpaceDialog(
+        editing = null,
+        onDismiss = { newSpace = false },
+        onSave = { name, color -> Prefs.addSpace(name, color)?.let { Prefs.activeSpace = it.id }; newSpace = false },
+    )
+    editSpace?.let { sp ->
+        SpaceDialog(
+            editing = sp,
+            onDismiss = { editSpace = null },
+            onSave = { name, color -> Prefs.updateSpace(sp.copy(name = name, color = color)); editSpace = null },
+            onDelete = { Prefs.removeSpace(sp.id); editSpace = null },
+        )
+    }
+    moveTab?.let { t ->
+        AlertDialog(
+            onDismissRequest = { moveTab = null },
+            title = { Text("Move tab to…") },
+            text = {
+                Column {
+                    TextButton(onClick = { t.space = 0L; Browser.save(); moveTab = null }) { Text("No space") }
+                    Prefs.spaces.forEach { sp ->
+                        TextButton(onClick = { t.space = sp.id; Browser.save(); moveTab = null }) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(SpaceColor(sp.color)))
+                            Spacer(Modifier.width(10.dp))
+                            Text(sp.name)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { moveTab = null }) { Text("Done") } },
+        )
+    }
+}
+
+private val SpacePalette = listOf(
+    0xFF8E3F63, 0xFF2F6B5F, 0xFF3D5A96, 0xFF8A5A2B, 0xFF6B4E8E, 0xFF3F6B33,
+)
+
+internal fun SpaceColor(index: Int): Color = Color(SpacePalette[index.coerceIn(0, SpacePalette.size - 1)])
+
+@Composable
+private fun SpaceRow(
+    spaces: List<Space>,
+    active: Long,
+    onPick: (Long) -> Unit,
+    onEdit: (Space) -> Unit,
+    onNew: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (spaces.isNotEmpty()) {
+            Surface(
+                onClick = { onPick(0L) },
+                shape = CircleShape,
+                color = if (active == 0L) cs.primaryContainer else cs.surfaceContainerHighest,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("All", style = MaterialTheme.typography.labelMedium, color = if (active == 0L) cs.onPrimaryContainer else cs.onSurfaceVariant)
+                }
+            }
+        }
+        spaces.forEach { sp ->
+            val selected = active == sp.id
+            Box(
+                Modifier.size(44.dp).clip(CircleShape)
+                    .background(if (selected) SpaceColor(sp.color) else SpaceColor(sp.color).copy(alpha = 0.26f))
+                    .combinedClickable(onClick = { onPick(sp.id) }, onLongClick = { onEdit(sp) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    sp.name.take(1).uppercase(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (selected) Color.White else cs.onSurface,
+                )
+            }
+        }
+        Surface(
+            onClick = onNew,
+            enabled = spaces.size < 5,
+            shape = CircleShape,
+            color = cs.surfaceContainerHighest,
+            modifier = Modifier.size(44.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) { MIcon(Sym.Add, "New space", Modifier.size(22.dp), tint = cs.onSurfaceVariant) }
+        }
+    }
+}
+
+@Composable
+private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String, Int) -> Unit, onDelete: (() -> Unit)? = null) {
+    var name by remember { mutableStateOf(editing?.name ?: "") }
+    var color by remember { mutableStateOf(editing?.color ?: 0) }
+    val cs = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (editing == null) "New space" else "Edit space") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name, onValueChange = { if (it.length <= 24) name = it },
+                    label = { Text("Name") }, placeholder = { Text("Work, Recipes…") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    repeat(SpacePalette.size) { i ->
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape)
+                                .background(SpaceColor(i))
+                                .clickable { color = i },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (color == i) MIcon(Sym.Check, "Selected color", Modifier.size(18.dp), tint = Color.White)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Spaces stay on this phone. Their tabs and pins are not synced.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(name, color) }) { Text(if (editing == null) "Create" else "Save") } },
+        dismissButton = {
+            Row {
+                if (onDelete != null) TextButton(onClick = onDelete) { Text("Delete", color = cs.error) }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
 }
 
 @Composable
@@ -239,6 +406,8 @@ private fun TabCard(
     onOpen: () -> Unit,
     onCloseTab: () -> Unit,
     modifier: Modifier = Modifier,
+    space: Space? = null,
+    onMoveSpace: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val drag = remember { Animatable(0f) }
@@ -277,6 +446,19 @@ private fun TabCard(
             )
             // A sleeping tab: its page isn't loaded, it comes back when you open it.
             if (t.asleep) MIcon(Sym.Bedtime, "Asleep", Modifier.padding(horizontal = 4.dp).size(if (compact) 15.dp else 18.dp), tint = cs.onSurfaceVariant)
+            if (onMoveSpace != null) {
+                Box(
+                    Modifier.size(if (compact) 30.dp else 36.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onMoveSpace),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(if (compact) 14.dp else 16.dp).clip(CircleShape)
+                            .background(space?.let { SpaceColor(it.color) } ?: cs.outlineVariant),
+                    )
+                }
+            }
             if (compact) IconButton(onClick = onCloseTab, modifier = Modifier.size(48.dp)) { MIcon(Sym.Close, "Close tab", Modifier.size(20.dp), tint = cs.onSurfaceVariant) }
         }
         val shape = RoundedCornerShape(if (compact) 24.dp else 40.dp)

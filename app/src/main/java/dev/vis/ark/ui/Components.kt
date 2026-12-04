@@ -136,7 +136,7 @@ fun ArcSheet(
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             Surface(
-                shape = RoundedCornerShape(topStart = 48.dp, topEnd = 48.dp),
+                shape = RoundedCornerShape(topStart = arkCorner(48.dp), topEnd = arkCorner(48.dp)),
                 color = color,
                 modifier = Modifier
                     .widthIn(max = 640.dp)

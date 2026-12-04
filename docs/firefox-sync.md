@@ -24,7 +24,8 @@ client for a public release: Ark still needs its own Mozilla OAuth client
 
 A user signs in with a Mozilla account in Ark and gets:
 
-- **History** merged with Firefox/Zen through Places.
+- **No history sync.** Ark is privacy-focused: browsing history never leaves the
+  device and there is no switch to turn it on.
 - **Open tabs** visible in Ark from other devices, and Ark's tabs visible in
   Firefox/Zen. Sleeping/unloaded tabs are included and marked as inactive.
 - **Pins** represented as an **“Ark Pins”** bookmark folder, so they appear in
@@ -222,7 +223,11 @@ password manager and passkeys work during sign-in.
 
 ---
 
-## 7. History: move to Places (riskiest step)
+## 7. History: deliberately not synced
+
+Cancelled by design. Ark keeps its own history database and never uploads it.
+Everything below in this section is kept only as a record of the earlier plan
+and must not be implemented.
 
 Firefox Sync history is a Places collection. Refactor `data/HistoryStore.kt`
 behind a feature flag:
@@ -362,9 +367,9 @@ its own SQLite database, encrypted with a key manager backed by the account's
 
 - `reason`: `SyncReason.User`, `SyncReason.Schedule`, `SyncReason.Startup`,
   `SyncReason.EngineChange`.
-- `engines`: `SyncEngineSelection.Specific(listOf("history", "tabs", "bookmarks", "passwords"))`
+- `engines`: `SyncEngineSelection.Specific(listOf("tabs", "bookmarks", "passwords"))`
   or the user's enabled set.
-- `engineChoicesModel`: `EngineChoicesModel.Account(mapOf("history" to true,
+- `engineChoicesModel`: `EngineChoicesModel.Account(mapOf(
   "tabs" to true, "bookmarks" to true, "passwords" to true))` (the legacy
   account-wide model used by Firefox/Zen; `EngineChoicesModel.Device` is
   test-only).

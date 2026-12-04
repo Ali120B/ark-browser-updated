@@ -10,7 +10,10 @@ import org.json.JSONObject
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
-data class Pin(val url: String, val title: String)
+data class Pin(val url: String, val title: String, val space: Long = 0L)
+
+/** A named, colored tab group with its own pins. Never synced. */
+data class Space(val id: Long, val name: String, val color: Int)
 
 /** App settings, backed by SharedPreferences and exposed as Compose state. */
 object Prefs {
@@ -31,6 +34,7 @@ object Prefs {
             }
         }
         loadPins()
+        loadSpaces()
         loadZoom()
         fireproof.addAll(loadSet("fireproof"))
         fireNever.addAll(loadSet("fireNever"))
@@ -75,6 +79,10 @@ object Prefs {
     var webTheme by Pref("webTheme", 0)            // 0 follow app, 1 light, 2 dark
     var uiTextScale by Pref("uiTextScale", 1f)     // Ark's own text (menus, settings), not website text
     var uiScale by Pref("uiScale", 1f)             // Ark's layout: padding, bars, cards, icons
+    var accentColor by Pref("accentColor", 0)      // 0 = Ark default, otherwise an index into ThemeAccents
+    var cornerScale by Pref("cornerScale", 1f)     // 0.4 square-ish … 1.6 very round
+    var barOpacity by Pref("barOpacity", 1f)       // how solid the bottom bar looks
+    var wallpaperBlend by Pref("wallpaperBlend", 0f) // tint Ark's surfaces with the accent
 
     // Search
     var searchEngine by Pref("searchEngine", "duckduckgo")
@@ -149,11 +157,54 @@ object Prefs {
     val pins = mutableStateListOf<Pin>()
     var widgetPinUrls by Pref("widgetPinUrls", "") // empty = all pins; otherwise a JSON array of URLs
 
+    // Spaces: local-only tab groups (max 5), each with its own pins. activeSpace 0 means "All".
+    val spaces = mutableStateListOf<Space>()
+    var activeSpace by Pref("activeSpace", 0L)
+
+    fun loadSpaces() {
+        spaces.clear()
+        val arr = runCatching { JSONArray(sp.getString("spaces", "[]")) }.getOrDefault(JSONArray())
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            spaces += Space(o.optLong("id", i + 1L), o.optString("name", "Space"), o.optInt("color", i))
+        }
+    }
+
+    fun saveSpaces() {
+        val arr = JSONArray()
+        spaces.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)) }
+        sp.edit { putString("spaces", arr.toString()) }
+    }
+
+    /** Creates a space; returns null at the five-space limit. */
+    fun addSpace(name: String, color: Int): Space? {
+        if (spaces.size >= 5) return null
+        val id = (spaces.maxOfOrNull { it.id } ?: 0L) + 1L
+        val s = Space(id, name.trim().ifBlank { "Space ${spaces.size + 1}" }.take(24), color)
+        spaces += s; saveSpaces(); return s
+    }
+
+    fun updateSpace(s: Space) {
+        val i = spaces.indexOfFirst { it.id == s.id }
+        if (i >= 0) { spaces[i] = s; saveSpaces() }
+    }
+
+    fun removeSpace(id: Long) {
+        spaces.removeAll { it.id == id }
+        saveSpaces()
+        if (activeSpace == id) activeSpace = 0L
+        val gone = pins.filter { it.space == id }
+        if (gone.isNotEmpty()) { pins.removeAll { it.space == id }; savePins() }
+        dev.vis.ark.browser.Browser.tabs.filter { it.space == id }.forEach { it.space = 0L }
+    }
+
+    fun pinsFor(space: Long): List<Pin> = pins.filter { it.space == space }
+
     // Firefox Sync. The account blob itself lives in FxaStore (Keystore-encrypted), not here.
     var syncEnabled by Pref("syncEnabled", false)
     var syncPersistedState by Pref("syncPersistedState", "")
     var syncLastAt by Pref("syncLastAt", 0L)
-    var syncEngines by Pref("syncEngines", "tabs,bookmarks,passwords")
+    var syncEngines by Pref("syncEngines", "tabs,bookmarks,passwords") // history is never synced
     var syncDeviceName by Pref("syncDeviceName", "")
     var syncEmail by Pref("syncEmail", "")
     var pinsDirty by Pref("pinsDirty", false) // pins changed locally since the last push
@@ -173,7 +224,7 @@ object Prefs {
         val arr = runCatching { JSONArray(sp.getString("pins", "[]")) }.getOrDefault(JSONArray())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            pins += Pin(o.getString("url"), o.optString("title"))
+            pins += Pin(o.getString("url"), o.optString("title"), o.optLong("space", 0L))
         }
         when {
             !sp.contains("pins") -> seedPins()
@@ -189,7 +240,7 @@ object Prefs {
 
     private fun savePins() {
         val arr = JSONArray()
-        pins.forEach { arr.put(JSONObject().put("url", it.url).put("title", it.title)) }
+        pins.forEach { arr.put(JSONObject().put("url", it.url).put("title", it.title).put("space", it.space)) }
         sp.edit { putString("pins", arr.toString()) }
         dev.vis.ark.widget.PinsWidgetProvider.updateAll(appCtx)
     }
@@ -206,16 +257,24 @@ object Prefs {
     }
 
     fun isPinned(url: String) = pins.any { sameUrl(it.url, url) }
-    fun togglePin(url: String, title: String): Boolean {
-        val existing = pins.firstOrNull { sameUrl(it.url, url) }
+    fun togglePin(url: String, title: String, space: Long = activeSpace): Boolean {
+        val existing = pins.firstOrNull { sameUrl(it.url, url) && it.space == space }
         return if (existing != null) {
             pins.remove(existing); savePins(); pinsDirty = true; false
         } else {
-            pins.add(Pin(url, title.ifBlank { url })); savePins(); pinsDirty = true; true
+            pins.add(Pin(url, title.ifBlank { url }, space)); savePins(); pinsDirty = true; true
         }
     }
 
     fun removePin(pin: Pin) { pins.remove(pin); savePins(); pinsDirty = true }
+
+    /** Global pins only: spaces are local and never uploaded. */
+    fun globalPins(): List<Pin> = pins.filter { it.space == 0L }
+
+    fun setGlobalPins(list: List<Pin>) {
+        val local = pins.filter { it.space != 0L }
+        pins.clear(); pins.addAll(list.map { it.copy(space = 0L) }); pins.addAll(local); savePins()
+    }
 
     /** Replaces the pins from a sync pull, without marking them dirty (they came from the server). */
     fun setPins(list: List<Pin>) {

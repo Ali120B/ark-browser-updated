@@ -195,8 +195,15 @@ object Browser {
 
     // ---------------------------------------------------------------- tabs
 
-    fun newTab(url: String?, private: Boolean = false, select: Boolean = true, parent: Tab? = null): Tab {
+    fun newTab(
+        url: String?,
+        private: Boolean = false,
+        select: Boolean = true,
+        parent: Tab? = null,
+        space: Long = if (private) 0L else Prefs.activeSpace,
+    ): Tab {
         val t = Tab(nextId++, private, url ?: "", parentId = parent?.id)
+        t.space = space
         val idx = parent?.let { tabs.indexOf(it) }?.takeIf { it >= 0 }
         if (idx != null) tabs.add(idx + 1, t) else tabs.add(t)
         if (private && url != null) dev.vis.ark.net.Net.keepOffDisk(hostOf(url))
@@ -602,7 +609,7 @@ object Browser {
         val arr = JSONArray()
         for (t in tabs) {
             if (t.private || t.url.isBlank() || t.url == BLANK) continue
-            arr.put(JSONObject().put("id", t.id).put("url", t.url).put("title", t.title).put("desktop", t.desktop).put("used", t.lastUsed).put("icon", t.iconUrl ?: JSONObject.NULL))
+            arr.put(JSONObject().put("id", t.id).put("url", t.url).put("title", t.title).put("desktop", t.desktop).put("used", t.lastUsed).put("icon", t.iconUrl ?: JSONObject.NULL).put("space", t.space))
             // Only a tab whose state changed is written, and only its own file.
             if (t.stateDirty) { t.state?.let { SessionStore.writeState(t.id, it.toString()) }; t.stateDirty = false }
         }
@@ -660,6 +667,7 @@ object Browser {
                 val t = Tab(j.getLong("id"), false, url, initialTitle = j.optString("title"))
                 t.desktop = j.optBoolean("desktop")
                 t.lastUsed = j.optLong("used", now)
+                t.space = j.optLong("space", 0L)
                 t.iconUrl = j.optString("icon").takeIf { it.startsWith("http") }
                 list += t
                 keep += t.id

@@ -15,10 +15,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import dev.vis.ark.data.Prefs
 
@@ -49,6 +52,46 @@ private fun ColorScheme.oled() = copy(
     surfaceContainerHigh = Color(0xFF161616), surfaceContainerHighest = Color(0xFF1F1F1F), surfaceBright = Color(0xFF262626),
     surfaceVariant = Color(0xFF1A1A1A),
 )
+
+/** Theme studio accents. Index 0 means “Ark rose”, the built-in look. */
+val ThemeAccents = listOf(
+    Color(0xFF8E3F63), Color(0xFF2F6B5F), Color(0xFF3D5A96), Color(0xFF8A5A2B),
+    Color(0xFF6B4E8E), Color(0xFF2F7D6E), Color(0xFF9A4A3C), Color(0xFF4D6B2F),
+)
+
+fun arkAccent(index: Int): Color? = ThemeAccents.getOrNull(index - 1)
+
+/** Corner roundness slider: every card, sheet and pill follows it. */
+fun arkCorner(dp: Dp): Dp = dp * Prefs.cornerScale.coerceIn(0.4f, 1.6f)
+
+private fun Color.mix(other: Color, t: Float) = copy(alpha = t.coerceIn(0f, 1f)).compositeOver(other)
+
+private fun ColorScheme.withAccent(accent: Color, dark: Boolean): ColorScheme {
+    val onAccent = if (accent.luminance() > 0.5f) Color(0xFF1C1215) else Color.White
+    val container = if (dark) accent.mix(Color.Black, 0.55f) else accent.mix(Color.White, 0.82f)
+    val onContainer = if (dark) accent.mix(Color.White, 0.72f) else accent.mix(Color.Black, 0.75f)
+    return copy(
+        primary = if (dark) accent.mix(Color.White, 0.28f) else accent,
+        onPrimary = onAccent,
+        primaryContainer = container,
+        onPrimaryContainer = onContainer,
+        secondaryContainer = if (dark) accent.mix(surface, 0.32f) else accent.mix(Color.White, 0.88f),
+        onSecondaryContainer = onSurface,
+        tertiary = if (dark) accent.mix(Color.White, 0.42f) else accent.mix(Color.Black, 0.25f),
+    )
+}
+
+private fun ColorScheme.wallpaper(strength: Float): ColorScheme {
+    if (strength <= 0f) return this
+    val t = strength.coerceIn(0f, 1f)
+    return copy(
+        surfaceContainerLow = surfaceContainerLow.mix(primary, t * 0.10f),
+        surfaceContainer = surfaceContainer.mix(primary, t * 0.14f),
+        surfaceContainerHigh = surfaceContainerHigh.mix(primary, t * 0.18f),
+        surfaceContainerHighest = surfaceContainerHighest.mix(primary, t * 0.22f),
+        surfaceVariant = surfaceVariant.mix(primary, t * 0.18f),
+    )
+}
 
 @Composable
 fun isAppDark(): Boolean = when {
@@ -84,7 +127,9 @@ fun ArkTheme(content: @Composable () -> Unit) {
         dark -> ArkDark
         else -> ArkLight
     }
+    arkAccent(Prefs.accentColor)?.let { scheme = scheme.withAccent(it, dark) }
     if (dark && Prefs.oled) scheme = scheme.oled()
+    scheme = scheme.wallpaper(Prefs.wallpaperBlend)
     // Ark's own text and layout scale independently of the system: text size moves fontScale, display size
     // moves density (padding, bars, cards). Website text is Gecko's, and still follows page zoom.
     val base = LocalDensity.current

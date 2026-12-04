@@ -113,6 +113,7 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
     var fireproofDialog by remember { mutableStateOf(false) }
     var burnDialog by remember { mutableStateOf(false) }
     var pinsDialog by remember { mutableStateOf(false) }
+    var studio by remember { mutableStateOf(false) }
     val widgetSel = remember { mutableStateListOf<String>() }
     fun openPinsDialog() {
         widgetSel.clear()
@@ -130,7 +131,7 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
                 item { Spacer(Modifier.height(12.dp)) }
             }
             if (activity.isDefaultBrowser) item {
-                Surface(onClick = { activity.openDefaultBrowserSettings() }, shape = RoundedCornerShape(32.dp), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+                Surface(onClick = { activity.openDefaultBrowserSettings() }, shape = RoundedCornerShape(arkCorner(32.dp)), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         MIcon(Sym.Check, null, tint = cs.primary)
                         Spacer(Modifier.width(14.dp))
@@ -138,11 +139,11 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
                     }
                 }
             } else item {
-                Surface(onClick = { activity.openDefaultBrowserSettings() }, shape = RoundedCornerShape(32.dp), color = cs.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+                Surface(onClick = { activity.openDefaultBrowserSettings() }, shape = RoundedCornerShape(arkCorner(32.dp)), color = cs.primaryContainer, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                         // The real app icon: its background colour plus the adaptive foreground (72dp visible of 108dp).
                         Box(
-                            Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(androidx.compose.ui.res.colorResource(dev.vis.ark.R.color.ic_bg)),
+                            Modifier.size(52.dp).clip(RoundedCornerShape(arkCorner(16.dp))).background(androidx.compose.ui.res.colorResource(dev.vis.ark.R.color.ic_bg)),
                             contentAlignment = Alignment.Center,
                         ) {
                             androidx.compose.foundation.Image(
@@ -161,16 +162,17 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
 
             item { SectionLabel("Appearance") }
             item {
-                ChoiceGroup("Theme", listOf("System", "Light", "Dark"), Prefs.themeMode, index = 0, count = 5) {
+                ChoiceGroup("Theme", listOf("System", "Light", "Dark"), Prefs.themeMode, index = 0, count = 6) {
                     Prefs.themeMode = it; apply()
                 }
             }
-            item { ToggleRow("OLED black", Prefs.oled, 1, 5, "Pure black in dark mode — saves battery on OLED screens") { Prefs.oled = it; apply() } }
+            item { ToggleRow("OLED black", Prefs.oled, 1, 6, "Pure black in dark mode — saves battery on OLED screens") { Prefs.oled = it; apply() } }
             item {
-                ToggleRow("Dynamic color", Prefs.dynamicColor, 2, 5, "Match your wallpaper (Material You)", enabled = Build.VERSION.SDK_INT >= 31) { Prefs.dynamicColor = it }
+                ToggleRow("Dynamic color", Prefs.dynamicColor, 2, 6, "Match your wallpaper (Material You)", enabled = Build.VERSION.SDK_INT >= 31) { Prefs.dynamicColor = it }
             }
-            item { ChoiceGroup("Websites", listOf("Auto", "Light", "Dark"), Prefs.webTheme, index = 3, count = 5) { Prefs.webTheme = it; apply() } }
-            item { ToggleRow("Hide bar while scrolling", Prefs.autoHideBar, 4, 5, "Slides away as you scroll down a page, back when you scroll up") { Prefs.autoHideBar = it } }
+            item { ChoiceGroup("Websites", listOf("Auto", "Light", "Dark"), Prefs.webTheme, index = 3, count = 6) { Prefs.webTheme = it; apply() } }
+            item { ToggleRow("Hide bar while scrolling", Prefs.autoHideBar, 4, 6, "Slides away as you scroll down a page, back when you scroll up") { Prefs.autoHideBar = it } }
+            item { ClickRow("Theme studio", "Accent, corners, bar and wallpaper blend", 5, 6) { studio = true } }
             item {
                 SettingBlock("Text size · ${Math.round(Prefs.uiTextScale * 100)}%", 0, 2) {
                     Slider(
@@ -188,7 +190,7 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
                     }
                     Spacer(Modifier.height(4.dp))
                     // Live preview: everything here is normal Compose text, so it grows and shrinks with the slider.
-                    Surface(shape = RoundedCornerShape(18.dp), color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = RoundedCornerShape(arkCorner(18.dp)), color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 Modifier.size(38.dp).clip(CircleShape).background(cs.primaryContainer),
@@ -479,7 +481,7 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
                 }
                 if (editing) {
                     OutlinedTextField(
-                        custom, { custom = it.trim() }, singleLine = true, shape = RoundedCornerShape(16.dp),
+                        custom, { custom = it.trim() }, singleLine = true, shape = RoundedCornerShape(arkCorner(16.dp)),
                         label = { Text("Resolver URL") }, isError = showError,
                         supportingText = { Text(if (showError) "Needs a full https:// address" else "e.g. https://dns.example.com/dns-query") },
                         keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri, imeAction = ImeAction.Done),
@@ -548,6 +550,71 @@ fun SettingsScreen(activity: MainActivity, onBack: () -> Unit, onOpen: (Screen) 
         },
         dismissButton = { TextButton({ pinsDialog = false }) { Text("Cancel") } },
     )
+    if (studio) ThemeStudioDialog { studio = false }
+}
+
+@Composable
+private fun ThemeStudioDialog(onDismiss: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Theme studio") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text("Accent", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (i in 0..4) AccSwatch(i)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (i in 5..8) AccSwatch(i)
+                }
+                Spacer(Modifier.height(18.dp))
+                Text("Corner roundness · ${Math.round(Prefs.cornerScale * 100)}%", style = MaterialTheme.typography.titleSmall)
+                Slider(
+                    value = Prefs.cornerScale,
+                    onValueChange = { Prefs.cornerScale = (Math.round(it * 20) / 20f).coerceIn(0.4f, 1.6f) },
+                    valueRange = 0.4f..1.6f,
+                )
+                Text("Bar opacity · ${Math.round(Prefs.barOpacity * 100)}%", style = MaterialTheme.typography.titleSmall)
+                Slider(
+                    value = Prefs.barOpacity,
+                    onValueChange = { Prefs.barOpacity = (Math.round(it * 20) / 20f).coerceIn(0.45f, 1f) },
+                    valueRange = 0.45f..1f,
+                )
+                Text("Wallpaper blend · ${Math.round(Prefs.wallpaperBlend * 100)}%", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Tints Ark's cards and bars with the accent colour.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+                Slider(
+                    value = Prefs.wallpaperBlend,
+                    onValueChange = { Prefs.wallpaperBlend = (Math.round(it * 20) / 20f).coerceIn(0f, 1f) },
+                    valueRange = 0f..1f,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        dismissButton = {
+            TextButton(onClick = {
+                Prefs.accentColor = 0; Prefs.cornerScale = 1f; Prefs.barOpacity = 1f; Prefs.wallpaperBlend = 0f
+            }) { Text("Reset") }
+        },
+    )
+}
+
+@Composable
+private fun AccSwatch(index: Int) {
+    val selected = Prefs.accentColor == index
+    val color = if (index == 0) MaterialTheme.colorScheme.primary else arkAccent(index) ?: MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).background(color).clickable { Prefs.accentColor = index },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (index == 0) Text("A", style = MaterialTheme.typography.titleMedium, color = androidx.compose.ui.graphics.Color.White)
+        else if (selected) MIcon(Sym.Check, "Selected accent", Modifier.size(20.dp), tint = androidx.compose.ui.graphics.Color.White)
+    }
 }
 
 /** Turning fire mode on: say plainly what will be lost, and let the user keep the sites they're signed in to. */
@@ -717,7 +784,7 @@ private fun TextRow(title: String, value: String, hint: String, index: Int, coun
     var v by remember { mutableStateOf(value) }
     SettingBlock(title, index, count) {
         OutlinedTextField(
-            v, { v = it }, placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = RoundedCornerShape(16.dp),
+            v, { v = it }, placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = RoundedCornerShape(arkCorner(16.dp)),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onChange(v.trim()) }),
             trailingIcon = { if (v.trim() != value) TextButton({ onChange(v.trim()) }) { Text("Save") } },
@@ -852,7 +919,7 @@ fun DownloadsScreen(activity: MainActivity, onBack: () -> Unit) {
 private fun DownloadTaskCard(activity: MainActivity, task: Downloads.Task, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val host = remember(task.source) { runCatching { android.net.Uri.parse(task.source).host }.getOrNull()?.removePrefix("www.") ?: "" }
-    Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerHigh, modifier = modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+    Surface(shape = RoundedCornerShape(arkCorner(28.dp)), color = cs.surfaceContainerHigh, modifier = modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         Column(Modifier.padding(18.dp)) {
             val isPaused = task.state == Downloads.State.PAUSED
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -892,7 +959,7 @@ private fun DownloadTaskCard(activity: MainActivity, task: Downloads.Task, modif
 @Composable
 private fun FailedDownloadCard(activity: MainActivity, task: Downloads.Task, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerHigh, modifier = modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+    Surface(shape = RoundedCornerShape(arkCorner(28.dp)), color = cs.surfaceContainerHigh, modifier = modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         Column(Modifier.padding(start = 18.dp, end = 10.dp, top = 18.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(cs.errorContainer), contentAlignment = Alignment.Center) {
@@ -1003,7 +1070,7 @@ private fun syncAgo(ms: Long): String {
 }
 
 @Composable
-fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onOpenTabs: () -> Unit) {
+fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onClose: () -> Unit, onOpenTabs: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { FirefoxSync.init(ctx) }
     val cs = MaterialTheme.colorScheme
@@ -1015,7 +1082,7 @@ fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onOpenTabs: () -> Uni
             modifier = Modifier.navigationBarsPadding(),
         ) {
             item {
-                Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(arkCorner(28.dp)), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp)) {
                         Text(
                             if (FirefoxSync.signedIn) "Connected to Mozilla" else "Sync with Firefox or Zen",
@@ -1057,7 +1124,7 @@ fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onOpenTabs: () -> Uni
                 item { Spacer(Modifier.height(8.dp)) }
                 item {
                     FilledTonalButton(
-                        onClick = { FirefoxSync.signIn(); onBack() },
+                        onClick = { FirefoxSync.signIn(); onClose() },
                         enabled = !FirefoxSync.syncing,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Sign in with Mozilla") }
@@ -1083,13 +1150,12 @@ fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onOpenTabs: () -> Uni
                 fun setEngine(engine: String, on: Boolean) {
                     val next = enabled.toMutableSet()
                     if (on) next += engine else next -= engine
-                    Prefs.syncEngines = listOf("tabs", "bookmarks", "passwords", "history")
+                    Prefs.syncEngines = listOf("tabs", "bookmarks", "passwords")
                         .filter { it in next }.joinToString(",")
                 }
-                item { ToggleRow("Open tabs", "tabs" in enabled, 0, 4, "Sleeping tabs are shared as inactive") { setEngine("tabs", it) } }
-                item { ToggleRow("Pins", "bookmarks" in enabled, 1, 4, "Stored as the “Ark Pins” bookmark folder in Firefox and Zen") { setEngine("bookmarks", it) } }
-                item { ToggleRow("Passwords", "passwords" in enabled, 2, 4, "The same encrypted password store Firefox uses") { setEngine("passwords", it) } }
-                item { ToggleRow("History", "history" in enabled, 3, 4, "Next update: Ark's history is still local", enabled = false) {} }
+                item { ToggleRow("Open tabs", "tabs" in enabled, 0, 3, "Sleeping tabs are shared as inactive") { setEngine("tabs", it) } }
+                item { ToggleRow("Pins", "bookmarks" in enabled, 1, 3, "Stored as the “Ark Pins” bookmark folder in Firefox and Zen") { setEngine("bookmarks", it) } }
+                item { ToggleRow("Passwords", "passwords" in enabled, 2, 3, "The same encrypted password store Firefox uses") { setEngine("passwords", it) } }
 
                 item { Spacer(Modifier.height(16.dp)) }
                 item { TextButton(onClick = { signOut = true }, modifier = Modifier.fillMaxWidth()) { Text("Sign out", color = cs.error) } }
@@ -1146,7 +1212,7 @@ fun SyncedTabsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     items(d.tabs) { t ->
                         Surface(
                             onClick = { onOpen(t.url) },
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(arkCorner(20.dp)),
                             color = cs.surfaceContainerHighest,
                             modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                         ) {
