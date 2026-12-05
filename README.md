@@ -14,7 +14,7 @@ No ads, no tracking, no account required. Everything the web asks for actually w
 <br><br>
 
 <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+">
-<img src="https://img.shields.io/badge/version-2.1.0-8E3F63?style=flat-square" alt="Version 2.1.0">
+<img src="https://img.shields.io/badge/version-2.2.0-8E3F63?style=flat-square" alt="Version 2.2.0">
 <img src="https://img.shields.io/badge/engine-GeckoView%20(Firefox)-ff7139?style=flat-square&logo=firefox&logoColor=white" alt="GeckoView">
 <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%20%2B%20credit-black?style=flat-square" alt="PolyForm Noncommercial 1.0.0 + Ark terms">
 <img src="https://img.shields.io/badge/written%20in-Kotlin%20%2B%20Compose-black?style=flat-square" alt="Kotlin + Jetpack Compose">
@@ -23,7 +23,25 @@ No ads, no tracking, no account required. Everything the web asks for actually w
 
 <br>
 
-> Latch is a rebrand of [Ark](https://github.com/visiuun/ark-browser), with a different name, package and a growing set of its own features. See the [screenshot capture guide](docs/screenshots/README.md); the gallery will be added after the new captures are ready.
+> Latch is a rebrand of [Ark](https://github.com/visiuun/ark-browser), with a different name, package and a growing set of its own features.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/home_ss.jpg" width="210" alt="Latch home screen with pinned sites and local weather"/><br/><strong>Home</strong></td>
+    <td align="center"><img src="docs/screenshots/browseforme_ss.jpg" width="210" alt="Browse for me buttons beside search suggestions"/><br/><strong>Browse for me</strong></td>
+    <td align="center"><img src="docs/screenshots/browserformeAnswer_ss.jpg" width="210" alt="AI answer with numbered sources"/><br/><strong>Cited answers</strong></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/tabSwitcher_ss.jpg" width="210" alt="Swipeable tab switcher with page previews"/><br/><strong>Tab switcher</strong></td>
+    <td align="center"><img src="docs/screenshots/quickbar_ss.jpg" width="210" alt="Quick browser menu with page actions"/><br/><strong>Quick menu</strong></td>
+    <td align="center"><img src="docs/screenshots/settings_ss.jpg" width="210" alt="Latch appearance settings"/><br/><strong>Settings</strong></td>
+  </tr>
+  <tr>
+    <td colspan="3" align="center"><img src="docs/screenshots/aiprovider_ss.jpg" width="210" alt="Custom AI provider settings with a blank API key field"/><br/><strong>Custom AI providers</strong></td>
+  </tr>
+</table>
 
 ## At a glance
 
@@ -76,7 +94,7 @@ Sign in with a Mozilla account from **Settings › Sync**. Latch talks to the sa
 - Account state (tokens, scoped keys, device id) is encrypted with AES-256-GCM under an Android Keystore key.
 - Per-type toggles, **Sync now**, last-sync status, errors and sign-out are all in one screen.
 
-Firefox Sync needs a Mozilla-approved OAuth client registered for Latch. Until Latch's own client ID and redirect URI are configured, Sync stays unavailable in the build. See [docs/firefox-sync.md](docs/firefox-sync.md) for the current request and setup steps.
+This build uses Mozilla's public Firefox for Android OAuth client and Mozilla-hosted callback, so Latch needs no domain or webhook for sign-in. Firefox Accounts identifies the shared client as **Firefox for Android**, not Latch; a Latch-specific label would require its own Mozilla client. See [docs/firefox-sync.md](docs/firefox-sync.md) for details.
 
 ## Browse for me
 

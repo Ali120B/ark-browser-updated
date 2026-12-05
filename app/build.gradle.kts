@@ -29,14 +29,14 @@ val signing = Properties().apply {
 }
 val hasSigning = signing.getProperty("new.store") != null
 
-// Firefox Accounts client. Empty by default so a build without credentials simply hides Sync.
-// Put fxa.clientId / fxa.redirectUri in local.properties (not committed).
+// Use Mozilla's existing public Firefox for Android OAuth client. The service name shown by FxA
+// belongs to that shared client; local.properties can override these public values for development.
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
 fun localString(name: String): String =
-    (project.findProperty(name) ?: localProps.getProperty(name) ?: "").toString()
+    (localProps.getProperty(name) ?: project.findProperty(name) ?: "").toString()
 
 android {
     namespace = "dev.latch.browser"
@@ -48,8 +48,8 @@ android {
         applicationId = "dev.latch.browser"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "2.1.0"
+        versionCode = 32
+        versionName = "2.2.0"
         buildConfigField("String", "UPDATE_REPO", "\"Ali120B/latch-browser\"")
         // SHA-256 of the release signing certificate (CN=Latch Fork). The updater refuses any APK signed
         // by a different key, even if the download URL came from the right repository.
