@@ -519,8 +519,10 @@ class MainActivity : ComponentActivity(), Host {
     fun addToHomeScreen(url: String, title: String) {
         val sm = getSystemService(android.content.pm.ShortcutManager::class.java)
         if (sm?.isRequestPinShortcutSupported != true) { snack("Your launcher doesn't support shortcuts"); return }
+        val label = title.takeUnless { it.isBlank() || it.equals("null", true) }
+            ?: runCatching { Uri.parse(url).host }.getOrNull()?.removePrefix("www.") ?: "Link"
         val info = android.content.pm.ShortcutInfo.Builder(this, "site-" + url.hashCode())
-            .setShortLabel(title.ifBlank { url }.take(24))
+            .setShortLabel(label.take(24))
             .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher))
             .setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse(url)))
             .build()

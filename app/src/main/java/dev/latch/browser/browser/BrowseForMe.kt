@@ -4,7 +4,10 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -42,13 +45,15 @@ object BrowseForMe {
         private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var job: Job? = null
 
     fun start(q: String) {
-        if (q.isBlank()) return
+        if (q.isBlank() || !dev.latch.browser.data.Prefs.browseForMe) return
         if (state is State.Working) return
         query = q.trim()
         state = State.Working("Searching the web…", 4)
-        scope.launch {
+        job?.cancel()
+        job = scope.launch {
             try {
                 val results = withContext(Dispatchers.IO) { search(query) }.take(5)
                 if (results.isEmpty()) {
@@ -59,8 +64,11 @@ object BrowseForMe {
                 results.forEachIndexed { i, src ->
                     state = State.Working("Reading ${i + 1} of ${results.size} · ${src.host}", 8 + (i + 1) * 70 / results.size)
                     val tab = withContext(Dispatchers.Main) { Browser.newTab(src.url, select = false, space = 0L) }
-                    val text = readTab(tab)
-                    withContext(Dispatchers.Main) { runCatching { Browser.close(tab, undoable = false, wake = false) } }
+                    val text = try {
+                        readTab(tab)
+                    } finally {
+                        withContext(NonCancellable + Dispatchers.Main) { runCatching { Browser.close(tab, undoable = false, wake = false) } }
+                    }
                     if (!text.isNullOrBlank() && text.length > 250) pages += src to text
                 }
                 if (pages.isEmpty()) {
@@ -70,6 +78,8 @@ object BrowseForMe {
                 state = State.Working("Writing the answer…", 92)
                 val a = withContext(Dispatchers.IO) { AiSummary.browse(query, pages) }
                 state = State.Done(a.first, pages.map { it.first }, a.second)
+            } catch (c: CancellationException) {
+                throw c
             } catch (t: Throwable) {
                 state = State.Failed(t.message ?: "Something went wrong")
             }
@@ -77,6 +87,8 @@ object BrowseForMe {
     }
 
     fun close() {
+        job?.cancel()
+        job = null
         state = State.Idle
     }
 

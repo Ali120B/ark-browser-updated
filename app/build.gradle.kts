@@ -48,8 +48,8 @@ android {
         applicationId = "dev.latch.browser"
         minSdk = 26
         targetSdk = 36
-        versionCode = 29
-        versionName = "1.9.0"
+        versionCode = 30
+        versionName = "2.0.0"
         buildConfigField("String", "UPDATE_REPO", "\"Ali120B/ark-browser-updated\"")
         // SHA-256 of the release signing certificate (CN=Latch Fork). The updater refuses any APK signed
         // by a different key, even if the download URL came from the right repository.

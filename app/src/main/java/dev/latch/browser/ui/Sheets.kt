@@ -125,6 +125,7 @@ fun BrowseContent() {
                 Text("Browse for me", style = MaterialTheme.typography.titleLarge)
                 Text(query, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+            TextButton(onClick = { dev.latch.browser.browser.BrowseForMe.close() }) { Text("Cancel") }
         }
         Spacer(Modifier.height(18.dp))
         when (state) {

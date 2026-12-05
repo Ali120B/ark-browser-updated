@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/icon.png" width="112" alt="Latch icon" />
+
 # Latch
 
 **A fast, private Android browser with the Arc mobile layout, on Firefox's engine, in Material 3 Expressive.**
@@ -20,7 +22,7 @@ No ads, no tracking, no account. Everything the web asks for actually works.
 
 <br>
 
-> Latch is a rebrand of [Ark](https://github.com/visiuun/ark-browser), with a different name, package and a growing set of its own features. Screenshots and the new launcher icon are coming separately.
+> Latch is a rebrand of [Ark](https://github.com/visiuun/ark-browser), with a different name, package and a growing set of its own features. Screenshots are coming separately.
 
 ## At a glance
 
@@ -79,7 +81,7 @@ This build uses Mozilla's public Android test client while Latch's own OAuth cli
 
 A **Browse for me** pill sits above the suggestions on the new-tab sheet. Tap it and Latch searches DuckDuckGo, quietly opens the top results, extracts their text, closes them, and asks the AI for one answer that cites its sources.
 
-The answer sheet shows progress per page, the cited answer, numbered sources, the model, and **Retry** on failure. It is hidden in private tabs, only runs when you ask, and depends on the free Pollinations service, so it can hit rate limits.
+The answer sheet shows progress per page, the cited answer, numbered sources, the model, **Cancel** and **Retry**. It is hidden in private tabs, only runs when you ask, and can be turned off under **Settings › Summarize**. It depends on the free Pollinations service by default, so it can hit rate limits.
 
 ## Spaces
 
@@ -99,7 +101,7 @@ Latch saves the app's name, start URL, scope, colours, icon and `share_target`, 
 - **Listen**: read the article aloud with Android's TextToSpeech engine. Playback uses Latch's MediaSession and foreground service, so lock-screen and notification play-pause, previous/next sentence, Bluetooth buttons and watches work. It pauses for calls and other audio, resumes afterwards, and stops when the reader closes or the tab navigates.
 - **Hide anything, for good**: Menu › More › Hide, tap a cookie banner, a newsletter box or a rail of "related" links, check the outline (Wider selects more), then Hide. It stays hidden on that site on every later visit, before the page draws. Site Settings shows what is hidden and brings it back.
 - **Reopen and duplicate**: a closed tab comes back with its back/forward history, from the Undo note, the tab switcher, Menu › More › Reopen, or the Recently closed list in History. Duplicate opens a second tab on the same page with the same history.
-- **Summarize**: a real AI summary of any article, with a one-line TL;DR, the key points with the names, numbers and dates that matter, and topics. It uses [Pollinations](https://pollinations.ai) (free, open source, no account) and only after you say yes; private tabs never use it. Prefer to keep everything local? Turn it off and Latch picks the key sentences on your device instead.
+- **Summarize**: a real AI summary of any article, with a one-line TL;DR, the key points with the names, numbers and dates that matter, and topics. It uses [Pollinations](https://pollinations.ai) (free, open source, no account) and only after you say yes; private tabs never use it. Prefer to keep everything local? Turn it off and Latch picks the key sentences on your device instead. Or point Summarize and Browse for me at your own provider: OpenAI, Google Gemini, Anthropic, OpenRouter or any OpenAI-compatible endpoint, with your API key saved on the phone.
 - **Translate**: full-page translation using Firefox's on-device translation engine. The page never leaves your phone; language models download once.
 
 ## A home worth opening

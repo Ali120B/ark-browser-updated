@@ -135,6 +135,12 @@ object Prefs {
     var uaLatch by Pref("uaLatch", true)                // append "Latch/<version>" to the user agent
     var autoHideBar by Pref("autoHideBar", false)  // slide the bottom bar away while scrolling down a page
     var aiSummary by Pref("aiSummary", 0)          // 0 ask, 1 use AI (Pollinations), 2 on-device only
+    var browseForMe by Pref("browseForMe", true)   // show the Browse for me pill on the search sheet
+    var aiCustomEnabled by Pref("aiCustomEnabled", false) // use a user-configured provider instead of Pollinations
+    var aiProvider by Pref("aiProvider", "openai") // openai, google, anthropic, openrouter, custom
+    var aiModel by Pref("aiModel", "")             // empty uses the provider's default
+    var aiBaseUrl by Pref("aiBaseUrl", "")         // custom OpenAI-compatible endpoint
+    var aiApiKey by Pref("aiApiKey", "")
 
     // Tabs
     var sleepAfter by Pref("sleepAfter", 1)        // put idle tabs to sleep after: 0 five minutes, 1 half an hour, 2 two hours, 3 never, 4 custom

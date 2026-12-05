@@ -217,7 +217,7 @@ fun SearchSheetContent(
         val openTabs = Browser.tabs.filter { (it.title.contains(q, true) || it.url.contains(q, true)) && it.id != Browser.currentId && it.private == private }.take(3)
         // Arc-style pill above the suggestions, on the right. Same rules as before: questions only, never
         // in private mode, and never for an address.
-        if (!private && q.isNotBlank() && !Search.isUrlLike(q)) {
+        if (!private && Prefs.browseForMe && q.isNotBlank() && !Search.isUrlLike(q)) {
             Surface(
                 onClick = { BrowseForMe.start(q); onDone() },
                 shape = CircleShape,

@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Notification icon: the front card of the app icon with the A cut out (same shapes as ic_launcher_mono). -->
+<!-- Notification icon: a simple L silhouette; Android tints it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="52" android:viewportHeight="52">
-    <group android:translateX="-30" android:translateY="-31">
-        <group android:pivotX="56" android:pivotY="57" android:rotation="9">
-            <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
-                android:pathData="M42,38h28a8,8 0 0 1 8,8v22a8,8 0 0 1 -8,8h-28a8,8 0 0 1 -8,-8v-22a8,8 0 0 1 8,-8z M47.5,67 L56,51 L64.5,67 L69,67 L58,47 L54,47 L43,67 Z" />
-        </group>
-    </group>
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M6,3 H11 V17 H19 V21 H6 Z" />
 </vector>

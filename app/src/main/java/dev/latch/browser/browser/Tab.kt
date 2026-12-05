@@ -96,7 +96,8 @@ class Tab(
     private var pending: ((JSONObject) -> Unit)? = null
 
     val host: String get() = runCatching { Uri.parse(url).host }.getOrNull()?.removePrefix("www.") ?: ""
-    val displayTitle: String get() = title.ifBlank { host.ifBlank { url.takeIf { it.isNotBlank() && it != "about:blank" } ?: "New tab" } }
+    val displayTitle: String get() = title.takeUnless { it.isBlank() || it.equals("null", true) }
+        ?: host.ifBlank { url.takeIf { it.isNotBlank() && it != "about:blank" } ?: "New tab" }
     val favicon: String? get() = iconUrl ?: host.takeIf { it.isNotBlank() }?.let { Net.faviconFor(it) }
     val isSecure get() = security?.isSecure == true
 

@@ -87,6 +87,8 @@ fun LatchRoot(activity: MainActivity) {
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var lastSheet by remember { mutableStateOf<Sheet?>(null) }
     var screen by remember { mutableStateOf(Screen.None) }
+    // True when the current page was opened from Settings, so Back returns there.
+    var settingsChild by remember { mutableStateOf(false) }
     var switcher by remember { mutableStateOf(false) }
     val settingsScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     var finding by remember { mutableStateOf(false) }
@@ -106,11 +108,11 @@ fun LatchRoot(activity: MainActivity) {
     }
     // "Update available" notification → Settings, where the update card lives.
     LaunchedEffect(MainActivity.pendingUpdate) {
-        if (MainActivity.pendingUpdate) { sheet = null; switcher = false; screen = Screen.Settings; MainActivity.pendingUpdate = false }
+        if (MainActivity.pendingUpdate) { sheet = null; switcher = false; settingsChild = false; screen = Screen.Settings; MainActivity.pendingUpdate = false }
     }
     // A download notification → the Downloads screen.
     LaunchedEffect(MainActivity.pendingDownloads) {
-        if (MainActivity.pendingDownloads) { sheet = null; switcher = false; screen = Screen.Downloads; MainActivity.pendingDownloads = false }
+        if (MainActivity.pendingDownloads) { sheet = null; switcher = false; settingsChild = false; screen = Screen.Downloads; MainActivity.pendingDownloads = false }
     }
     // Fix a mistyped address: the search sheet with the failed address in it, loading in the same tab.
     fun editFailed(t: dev.latch.browser.browser.Tab) {
@@ -234,10 +236,10 @@ fun LatchRoot(activity: MainActivity) {
             MenuAction.Find -> { sheet = null; finding = t != null }
             MenuAction.Translate -> sheet = if (t != null) Sheet.Translate else null
             MenuAction.SiteSettings -> sheet = if (t != null) Sheet.Site else null
-            MenuAction.History -> { sheet = null; screen = Screen.History }
-            MenuAction.Downloads -> { sheet = null; screen = Screen.Downloads }
-            MenuAction.Extensions -> { sheet = null; screen = Screen.Extensions }
-            MenuAction.Settings -> { sheet = null; screen = Screen.Settings }
+            MenuAction.History -> { sheet = null; settingsChild = false; screen = Screen.History }
+            MenuAction.Downloads -> { sheet = null; settingsChild = false; screen = Screen.Downloads }
+            MenuAction.Extensions -> { sheet = null; settingsChild = false; screen = Screen.Extensions }
+            MenuAction.Settings -> { sheet = null; settingsChild = false; screen = Screen.Settings }
             MenuAction.PrivateTab -> sheet = Sheet.Search(private = true)
             MenuAction.HomeScreen -> { sheet = null; t?.let { activity.addToHomeScreen(it.url, it.displayTitle) } }
             MenuAction.InstallApp -> { sheet = null; t?.let { activity.installPwa(it) } }
@@ -432,12 +434,12 @@ fun LatchRoot(activity: MainActivity) {
             TabSwitcher(
                 onClose = { switcher = false },
                 onNewTab = { priv -> switcher = false; openNew(priv) },
-                onSettings = { switcher = false; screen = Screen.Settings },
+                onSettings = { switcher = false; settingsChild = false; screen = Screen.Settings },
             )
         }
 
         // ---- Sheets (Arc-style)
-        ArcSheet(sheet != null, onDismiss = { sheet = null }) {
+        ArcSheet(sheet != null, onDismiss = { sheet = null }, dragEnabled = sheet !is Sheet.Search) {
             val t = Browser.current
             when (val s = sheet ?: lastSheet) {
                 is Sheet.Search -> SearchSheetContent(activity, s.prefill, s.private, s.newTab, onDone = { sheet = null })
@@ -472,12 +474,13 @@ fun LatchRoot(activity: MainActivity) {
         ) { sc ->
             when (sc) {
                 Screen.None -> Box(Modifier)
-                Screen.Settings -> SettingsScreen(activity, state = settingsScroll, onBack = { screen = Screen.None }, onOpen = { screen = it })
-                Screen.History -> HistoryScreen(onBack = { screen = Screen.None })
-                Screen.Downloads -> DownloadsScreen(activity, onBack = { screen = Screen.None })
-                Screen.Extensions -> ExtensionsScreen(onBack = { screen = Screen.None })
+                Screen.Settings -> SettingsScreen(activity, state = settingsScroll, onBack = { settingsChild = false; screen = Screen.None }, onOpen = { settingsChild = true; screen = it })
+                Screen.History -> HistoryScreen(onBack = { screen = if (settingsChild) Screen.Settings else Screen.None })
+                Screen.Downloads -> DownloadsScreen(activity, onBack = { screen = if (settingsChild) Screen.Settings else Screen.None })
+                Screen.Extensions -> ExtensionsScreen(onBack = { screen = if (settingsChild) Screen.Settings else Screen.None })
                 Screen.Passwords -> PasswordsScreen(activity, onBack = { screen = Screen.Settings })
                 Screen.Sync -> SyncScreen(activity, onBack = { screen = Screen.Settings }, onClose = { screen = Screen.None }, onOpenTabs = { screen = Screen.SyncedTabs })
+                Screen.AiProviders -> AiProvidersScreen(onBack = { screen = Screen.Settings })
                 Screen.SyncedTabs -> SyncedTabsScreen(onBack = { screen = Screen.Sync }, onOpen = { url ->
                     screen = Screen.None
                     Browser.open(url, inNewTab = false)

@@ -430,6 +430,17 @@ private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String,
     if (picking) EmojiPickerDialog(emoji, onDismiss = { picking = false }) { e -> emoji = e; picking = false }
 }
 
+/** One emoji at most: the first grapheme cluster, so ZWJ families and flags stay whole. */
+private fun firstGrapheme(s: String): String {
+    if (s.isEmpty()) return ""
+    return runCatching {
+        val it = java.text.BreakIterator.getCharacterInstance()
+        it.setText(s)
+        val end = it.next()
+        if (end == java.text.BreakIterator.DONE) s else s.substring(0, end)
+    }.getOrDefault(s.take(1))
+}
+
 /**
  * The phone's own emoji keyboard, not a hand-built grid: a focused text field opens the keyboard, and
  * its emoji key opens the picker the user already knows.
@@ -437,7 +448,7 @@ private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String,
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun EmojiPickerDialog(initial: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    var typed by remember { mutableStateOf(initial) }
+    var typed by remember { mutableStateOf(firstGrapheme(initial)) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) {
@@ -463,7 +474,7 @@ private fun EmojiPickerDialog(initial: String, onDismiss: () -> Unit, onPick: (S
                 Spacer(Modifier.height(14.dp))
                 OutlinedTextField(
                     value = typed,
-                    onValueChange = { typed = it.take(32) },
+                    onValueChange = { typed = firstGrapheme(it) },
                     label = { Text("Emoji") },
                     placeholder = { Text("Tap the emoji key on your keyboard") },
                     singleLine = true,

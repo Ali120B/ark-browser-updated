@@ -86,6 +86,7 @@ fun ArcSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
+    dragEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -142,14 +143,18 @@ fun ArcSheet(
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
                     .offset { IntOffset(0, drag.value.roundToInt()) }
-                    .nestedScroll(pull)
-                    .draggable(
-                        rememberDraggableState { d -> scope.launch { drag.snapTo((drag.value + d).coerceAtLeast(0f)) } },
-                        Orientation.Vertical,
-                        onDragStopped = { v ->
-                            if (drag.value > 220f || v > 2200f) onDismiss()
-                            drag.animateTo(0f, motion.fastSpatialSpec())
-                        },
+                    .then(
+                        if (dragEnabled) Modifier
+                            .nestedScroll(pull)
+                            .draggable(
+                                rememberDraggableState { d -> scope.launch { drag.snapTo((drag.value + d).coerceAtLeast(0f)) } },
+                                Orientation.Vertical,
+                                onDragStopped = { v ->
+                                    if (drag.value > 220f || v > 2200f) onDismiss()
+                                    drag.animateTo(0f, motion.fastSpatialSpec())
+                                },
+                            )
+                        else Modifier
                     )
             ) {
                 Column(

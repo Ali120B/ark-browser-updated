@@ -69,9 +69,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.latch.browser.MainActivity
+import dev.latch.browser.browser.AiSummary
 import dev.latch.browser.browser.Browser
 import dev.latch.browser.browser.Downloads
 import dev.latch.browser.browser.Engine
@@ -91,7 +93,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
 
-enum class Screen { None, Settings, History, Downloads, Extensions, Passwords, Sync, SyncedTabs }
+enum class Screen { None, Settings, History, Downloads, Extensions, Passwords, Sync, SyncedTabs, AiProviders }
 
 @Composable
 fun FullScreen(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
@@ -157,7 +159,7 @@ fun SettingsScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             androidx.compose.foundation.Image(
-                                androidx.compose.ui.res.painterResource(dev.latch.browser.R.drawable.ic_launcher_fg), null,
+                                androidx.compose.ui.res.painterResource(dev.latch.browser.R.drawable.ic_launcher_bg), null,
                                 Modifier.requiredSize(78.dp),
                             )
                         }
@@ -285,9 +287,22 @@ fun SettingsScreen(
             item { SectionLabel("Summarize") }
             item {
                 ToggleRow(
-                    "AI summaries", Prefs.aiSummary == 1, 0, 1,
-                    "Sends the page's text to Pollinations, a free, open-source AI service, for a real summary. Off: key sentences are picked on your device. Never used in private tabs.",
+                    "AI summaries", Prefs.aiSummary == 1, 0, 3,
+                    "Sends the page's text to an AI service for a real summary. Off: key sentences are picked on your device. Never used in private tabs.",
                 ) { Prefs.aiSummary = if (it) 1 else 2 }
+            }
+            item {
+                ToggleRow(
+                    "Browse for me", Prefs.browseForMe, 1, 3,
+                    "Show the Browse for me pill above search suggestions. It reads the top results and writes one cited answer.",
+                ) { Prefs.browseForMe = it }
+            }
+            item {
+                ClickRow(
+                    "AI provider",
+                    if (Prefs.aiCustomEnabled) "Custom · ${AiSummary.provider(Prefs.aiProvider).name}" else "Pollinations (free, no key)",
+                    2, 3,
+                ) { onOpen(Screen.AiProviders) }
             }
 
             item { SectionLabel("Privacy & security") }
@@ -1015,6 +1030,129 @@ private fun FailedDownloadCard(activity: MainActivity, task: Downloads.Task, mod
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 if (task.canRetry) TextButton(onClick = { Downloads.retry(activity, task.id, task.source) }) { Text("Retry") }
                 TextButton(onClick = { Downloads.dismissFailed(activity, task.id) }) { Text("Remove") }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------- AI providers
+
+@Composable
+fun AiProvidersScreen(onBack: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var custom by remember { mutableStateOf(Prefs.aiCustomEnabled) }
+    var providerId by remember { mutableStateOf(Prefs.aiProvider) }
+    var model by remember { mutableStateOf(Prefs.aiModel) }
+    var base by remember { mutableStateOf(Prefs.aiBaseUrl) }
+    var key by remember { mutableStateOf(Prefs.aiApiKey) }
+    val providers = AiSummary.providers
+    val selected = providers.indexOfFirst { it.id == providerId }.coerceAtLeast(0)
+
+    FullScreen("AI providers", onBack) {
+        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp), modifier = Modifier.navigationBarsPadding()) {
+            item {
+                Text(
+                    "Summarize and Browse for me use Pollinations for free by default. Turn on a custom provider to send page text and questions to OpenAI, Google Gemini, Anthropic, OpenRouter, or any OpenAI-compatible endpoint.",
+                    color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(8.dp),
+                )
+            }
+            item {
+                ToggleRow(
+                    "Use custom provider", custom, 0, 1,
+                    "Off: Pollinations (free, no account). On: your API key is sent only to the provider you choose below.",
+                ) { on -> custom = on; Prefs.aiCustomEnabled = on }
+            }
+
+            if (!custom) {
+                item {
+                    SettingBlock("Pollinations", 0, 1) {
+                        Text(
+                            "Free and open source. No key, no account. It can be rate-limited at busy times.",
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                item { SectionLabel("Provider") }
+                item {
+                    ChoiceGroup(
+                        "Where requests go",
+                        providers.map { it.name },
+                        selected,
+                        index = 0,
+                        count = 1,
+                    ) { i ->
+                        val next = providers[i]
+                        val previousDefault = AiSummary.defaultModel(providerId)
+                        if (model.isBlank() || model == previousDefault) model = next.defaultModel
+                        providerId = next.id
+                    }
+                }
+                item {
+                    val p = AiSummary.provider(providerId)
+                    Text(
+                        when (p.id) {
+                            "openai" -> "API key from platform.openai.com"
+                            "google" -> "API key from Google AI Studio"
+                            "anthropic" -> "API key from console.anthropic.com"
+                            "openrouter" -> "API key from openrouter.ai"
+                            else -> "Use a full OpenAI-compatible /chat/completions URL"
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 4.dp),
+                    )
+                }
+                item {
+                    OutlinedTextField(
+                        value = key,
+                        onValueChange = { key = it.trim() },
+                        label = { Text("API key") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    )
+                }
+                item {
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it.trim() },
+                        label = { Text("Model") },
+                        placeholder = { Text(AiSummary.defaultModel(providerId).ifBlank { "model name" }) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    )
+                }
+                if (providerId == "custom") {
+                    item {
+                        OutlinedTextField(
+                            value = base,
+                            onValueChange = { base = it.trim() },
+                            label = { Text("Endpoint") },
+                            placeholder = { Text("https://example.com/v1/chat/completions") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        )
+                    }
+                }
+                item {
+                    FilledTonalButton(
+                        onClick = {
+                            Prefs.aiProvider = providerId
+                            Prefs.aiModel = model.trim()
+                            Prefs.aiBaseUrl = base.trim()
+                            Prefs.aiApiKey = key.trim()
+                            Browser.host?.snack("AI provider saved")
+                        },
+                        modifier = Modifier.padding(top = 12.dp),
+                    ) { Text("Save") }
+                }
+                item {
+                    Text(
+                        "The key is stored on this phone in Latch's settings and is only sent to the provider you selected. Requests go directly from your device; Latch has no proxy.",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 14.dp, start = 8.dp, end = 8.dp),
+                    )
+                }
             }
         }
     }

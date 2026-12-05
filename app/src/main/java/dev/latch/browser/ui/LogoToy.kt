@@ -231,7 +231,7 @@ fun BoxScope.ThrowableLogo(onTap: () -> Unit) {
             }
     )
     Image(
-        painterResource(dev.latch.browser.R.drawable.ic_launcher_fg), "Latch",
+        painterResource(dev.latch.browser.R.drawable.ic_launcher_bg), "Latch",
         Modifier
             .align(Alignment.Center)
             .requiredSize(180.dp)

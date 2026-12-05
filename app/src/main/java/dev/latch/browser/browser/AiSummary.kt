@@ -1,5 +1,6 @@
 package dev.latch.browser.browser
 
+import dev.latch.browser.data.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -54,7 +55,120 @@ object AiSummary {
         return chat(system, "Question: $query\n\nSources:\n$sb")
     }
 
+    /** One selectable AI backend. `kind` is the wire format, not the vendor. */
+    data class Provider(val id: String, val name: String, val base: String, val defaultModel: String, val kind: String)
+
+    val providers = listOf(
+        Provider("openai", "OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4.1-mini", "openai"),
+        Provider("google", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.5-flash", "openai"),
+        Provider("anthropic", "Anthropic", "https://api.anthropic.com/v1/messages", "claude-sonnet-4-5", "anthropic"),
+        Provider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "openai/gpt-4.1-mini", "openai"),
+        Provider("custom", "Custom", "", "", "openai"),
+    )
+
+    fun provider(id: String): Provider = providers.firstOrNull { it.id == id } ?: providers[0]
+    fun defaultModel(id: String): String = provider(id).defaultModel
+
     private suspend fun chat(system: String, user: String): Pair<String, String> = withContext(Dispatchers.IO) {
+        if (!Prefs.aiCustomEnabled) return@withContext pollinations(system, user)
+        val p = provider(Prefs.aiProvider)
+        val key = Prefs.aiApiKey.trim()
+        if (key.isBlank()) error("Add an API key in Settings › Summarize › AI provider")
+        val model = Prefs.aiModel.trim().ifBlank { p.defaultModel }
+        if (model.isBlank()) error("Add a model name for this provider")
+        val base = if (p.id == "custom") Prefs.aiBaseUrl.trim() else p.base
+        if (base.isBlank()) error("Add the provider's endpoint URL")
+        if (p.kind == "anthropic") anthropic(base, key, model, system, user)
+        else openAiCompatible(base, key, model, system, user, p.id)
+    }
+
+    private fun openAiCompatible(base: String, key: String, model: String, system: String, user: String, id: String): Pair<String, String> {
+        val url = if (base.endsWith("/chat/completions") || base.contains("/chat/completions?")) base
+        else base.trimEnd('/') + "/chat/completions"
+        val body = JSONObject()
+            .put("model", model)
+            .put("temperature", 0.2)
+            .put(
+                "messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", user)),
+            )
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 15_000
+            readTimeout = 90_000
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Authorization", "Bearer $key")
+            setRequestProperty("User-Agent", "Latch/${dev.latch.browser.BuildConfig.VERSION_NAME}")
+            if (id == "openrouter") {
+                setRequestProperty("HTTP-Referer", "https://github.com/Ali120B/ark-browser-updated")
+                setRequestProperty("X-Title", "Latch")
+            }
+        }
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val detail = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull()
+                    ?.replace(Regex("\\s+"), " ")?.take(180)
+                error("AI provider error (HTTP $code)" + if (detail.isNullOrBlank()) "" else ": $detail")
+            }
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val message = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+            val content = when (val c = message?.opt("content")) {
+                is String -> c
+                is JSONArray -> (0 until c.length()).joinToString("") { i ->
+                    c.optJSONObject(i)?.optString("text").orEmpty()
+                }
+                else -> ""
+            }
+            if (content.isBlank()) error("The AI provider returned an empty answer")
+            return content to json.optString("model", model)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun anthropic(base: String, key: String, model: String, system: String, user: String): Pair<String, String> {
+        val body = JSONObject()
+            .put("model", model)
+            .put("max_tokens", 4_096)
+            .put("system", system)
+            .put(
+                "messages", JSONArray()
+                    .put(JSONObject().put("role", "user").put("content", user)),
+            )
+        val conn = (URL(base).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 15_000
+            readTimeout = 90_000
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("x-api-key", key)
+            setRequestProperty("anthropic-version", "2023-06-01")
+            setRequestProperty("User-Agent", "Latch/${dev.latch.browser.BuildConfig.VERSION_NAME}")
+        }
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val detail = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull()
+                    ?.replace(Regex("\\s+"), " ")?.take(180)
+                error("Anthropic error (HTTP $code)" + if (detail.isNullOrBlank()) "" else ": $detail")
+            }
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val content = json.optJSONArray("content")?.let { a ->
+                (0 until a.length()).joinToString("") { i -> a.optJSONObject(i)?.optString("text").orEmpty() }
+            }.orEmpty()
+            if (content.isBlank()) error("Anthropic returned an empty answer")
+            return content to json.optString("model", model)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun pollinations(system: String, user: String): Pair<String, String> {
         val body = JSONObject()
             .put("model", "openai")
             .put("referrer", "latch-browser")
@@ -62,22 +176,23 @@ object AiSummary {
             .put(
                 "messages", JSONArray()
                     .put(JSONObject().put("role", "system").put("content", system))
-                    .put(JSONObject().put("role", "user").put("content", user))
+                    .put(JSONObject().put("role", "user").put("content", user)),
             )
         val conn = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        doOutput = true
-        connectTimeout = 15_000; readTimeout = 60_000
-        setRequestProperty("Content-Type", "application/json")
-        setRequestProperty("User-Agent", "Latch/${dev.latch.browser.BuildConfig.VERSION_NAME}")
-    }
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 15_000
+            readTimeout = 60_000
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("User-Agent", "Latch/${dev.latch.browser.BuildConfig.VERSION_NAME}")
+        }
         try {
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             if (conn.responseCode == 429) error("The free AI service is busy — try again in a few seconds")
             if (conn.responseCode != 200) error("AI service error (HTTP ${conn.responseCode})")
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             val msg = json.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
-            msg.optString("content") to json.optString("model", "AI")
+            return msg.optString("content") to json.optString("model", "AI")
         } finally {
             conn.disconnect()
         }

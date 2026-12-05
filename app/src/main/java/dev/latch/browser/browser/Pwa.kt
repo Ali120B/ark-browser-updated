@@ -45,30 +45,36 @@ data class Pwa(
 /** The fields Latch needs from a page's web app manifest, with every URL already resolved. */
 object PwaManifest {
     fun parse(baseUrl: String, manifest: JSONObject): Pwa? {
-        val name = manifest.optString("name").ifBlank { manifest.optString("short_name") }.trim()
+        val name = str(manifest, "name").ifBlank { str(manifest, "short_name") }.trim()
         if (name.isBlank()) return null
-        val start = resolve(baseUrl, manifest.optString("start_url").ifBlank { baseUrl }) ?: return null
+        val start = resolve(baseUrl, str(manifest, "start_url").ifBlank { baseUrl }) ?: return null
         if (!start.startsWith("http://") && !start.startsWith("https://")) return null
-        val scope = resolve(baseUrl, manifest.optString("scope"))
+        val scope = resolve(baseUrl, str(manifest, "scope"))
             ?: runCatching { URI(start).resolve(".").toString() }.getOrNull()
             ?: start
-        val theme = manifest.optString("theme_color").takeIf(::isColor)
-        val bg = manifest.optString("background_color").takeIf(::isColor)
+        val theme = str(manifest, "theme_color").takeIf(::isColor)
+        val bg = str(manifest, "background_color").takeIf(::isColor)
         val icon = bestIcon(baseUrl, manifest.optJSONArray("icons"))
         val share = parseShare(baseUrl, manifest.optJSONObject("share_target"))
         return Pwa(
             id = "pwa-" + UUID.randomUUID().toString().take(8),
             name = name,
-            shortName = manifest.optString("short_name").ifBlank { name }.trim().take(32),
+            shortName = str(manifest, "short_name").ifBlank { name }.trim().take(32),
             startUrl = start,
             scope = scope,
             themeColor = theme,
             backgroundColor = bg,
             iconFile = null,
-            display = manifest.optString("display").ifBlank { "standalone" },
+            display = str(manifest, "display").ifBlank { "standalone" },
             shareTarget = share,
             iconUrl = icon,
         )
+    }
+
+    /** JSON null must never become the string "null" in a shortcut or an install dialog. */
+    private fun str(o: JSONObject, key: String): String {
+        val v = o.opt(key) ?: return ""
+        return if (v == JSONObject.NULL) "" else v.toString()
     }
 
     private fun isColor(s: String): Boolean = runCatching { android.graphics.Color.parseColor(s) }.isSuccess
@@ -85,13 +91,13 @@ object PwaManifest {
         var bestSize = -1
         for (i in 0 until icons.length()) {
             val o = icons.optJSONObject(i) ?: continue
-            val src = resolve(base, o.optString("src")) ?: continue
+            val src = resolve(base, str(o, "src")) ?: continue
             if (!src.startsWith("http")) continue
-            val sizes = o.optString("sizes").split(' ').mapNotNull {
+            val sizes = str(o, "sizes").split(' ').mapNotNull {
                 val p = it.lowercase().split('x')
                 if (p.size == 2) p[0].toIntOrNull() else if (it.endsWith("any")) 512 else null
             }.maxOrNull() ?: 0
-            val type = o.optString("type")
+            val type = str(o, "type")
             val score = sizes + if (type.contains("png", true) || src.contains(".png", true)) 32 else 0
             if (score > bestSize) { bestSize = score; best = src }
         }
@@ -100,18 +106,18 @@ object PwaManifest {
 
     private fun parseShare(base: String, o: JSONObject?): PwaShareTarget? {
         if (o == null) return null
-        val action = resolve(base, o.optString("action")) ?: return null
+        val action = resolve(base, str(o, "action")) ?: return null
         val params = LinkedHashMap<String, String>()
         o.optJSONObject("params")?.let { p ->
             for (key in listOf("title", "text", "url")) {
-                val v = p.optString(key)
+                val v = str(p, key)
                 if (v.isNotBlank()) params[key] = v
             }
         }
         return PwaShareTarget(
             action = action,
-            method = o.optString("method", "GET").uppercase(),
-            enctype = o.optString("enctype", "application/x-www-form-urlencoded"),
+            method = str(o, "method").ifBlank { "GET" }.uppercase(),
+            enctype = str(o, "enctype").ifBlank { "application/x-www-form-urlencoded" },
             params = params,
         )
     }
