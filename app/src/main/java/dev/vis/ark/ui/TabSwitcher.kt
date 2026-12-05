@@ -454,7 +454,11 @@ private fun EmojiPickerDialog(initial: String, onDismiss: () -> Unit, onPick: (S
                     Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(if (typed.isBlank()) "🙂" else typed, style = MaterialTheme.typography.displaySmall)
+                    Text(
+                        if (typed.isBlank()) "🙂" else typed,
+                        style = MaterialTheme.typography.displaySmall,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                    )
                 }
                 Spacer(Modifier.height(14.dp))
                 OutlinedTextField(
