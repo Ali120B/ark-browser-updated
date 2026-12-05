@@ -207,6 +207,8 @@ object Browser {
         val idx = parent?.let { tabs.indexOf(it) }?.takeIf { it >= 0 }
         if (idx != null) tabs.add(idx + 1, t) else tabs.add(t)
         if (private && url != null) dev.vis.ark.net.Net.keepOffDisk(hostOf(url))
+        // Start DNS/TCP/TLS now, while the tab is being created, so the first byte arrives sooner.
+        if (url != null && !private) Engine.warm(url)
         // ensureSession starts the load itself. (It used to be started here a second time as well, so every
         // new tab began loading, was cancelled, and began again.)
         if (url != null) ensureSession(t)
@@ -401,6 +403,7 @@ object Browser {
     /** Load what the user typed into the search sheet. */
     fun open(input: String, inNewTab: Boolean, private: Boolean = false) {
         val url = Search.resolve(input)
+        if (!private) Engine.warm(url)
         val cur = current
         if (inNewTab || cur == null || cur.private != private) newTab(url, private)
         else { cur.lastUsed = System.currentTimeMillis(); ensureSession(cur).loadUri(url); cur.url = url }
@@ -438,6 +441,18 @@ object Browser {
         if (t.port == null) { host?.snack("Reading mode isn't available on this page"); return }
         fun css(c: Int) = String.format("#%06x", c and 0xFFFFFF)
         t.send(JSONObject().put("type", "reader").put("bg", css(bg)).put("fg", css(fg)).put("accent", css(accent)).put("size", Prefs.readerSize))
+    }
+
+    /** Reads the article in reading mode aloud; tapping Listen again stops it. */
+    fun readerListen(t: Tab) {
+        if (Media.isReading(t)) { Media.stopReading(t); return }
+        if (t.port == null) { host?.snack("Reading aloud isn't available on this page"); return }
+        val started = t.requestText { o ->
+            val text = o.optString("text")
+            if (text.isBlank()) { host?.snack("There's no article to read aloud"); return@requestText }
+            if (!Media.readAloud(app, t, t.displayTitle, t.host, text)) host?.snack("There's no article to read aloud")
+        }
+        if (!started) host?.snack("Reading aloud isn't available on this page")
     }
 
     /** Starts (or cancels) picking an element of the page to hide for good. */
@@ -801,6 +816,8 @@ object Browser {
                 if (t.failedUri != null && url != t.errorPage && (url != t.failedUri || System.currentTimeMillis() - t.failedAt > 1500)) t.failedUri = null
                 dev.vis.ark.Perf.mark("pageStart $url")
                 t.loading = true; t.progress = 8; t.blockedCount = 0; t.blockedHosts.clear(); t.offerTranslate = false
+                // A new page ends reading mode; stop the speech that was reading the old one.
+                if (t.reader) Media.stopReading(t)
                 t.translation = null; t.reader = false; t.picking = false
                 if (t.id == currentId) { showBar(); scrollTab = -1L }
             }

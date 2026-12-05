@@ -215,12 +215,29 @@ fun SearchSheetContent(
     } else {
         Spacer(Modifier.height(10.dp))
         val openTabs = Browser.tabs.filter { (it.title.contains(q, true) || it.url.contains(q, true)) && it.id != Browser.currentId && it.private == private }.take(3)
-        LazyColumn(Modifier.heightIn(max = 380.dp)) {
-            if (!private && q.isNotBlank() && !Search.isUrlLike(q)) item(key = "browse") {
-                SuggestionRow(Sym.Bolt, "Browse for me", "Opens the top results, reads them and writes one cited answer", onClick = {
-                    BrowseForMe.start(q); onDone()
-                })
+        // Arc-style pill above the suggestions, on the right. Same rules as before: questions only, never
+        // in private mode, and never for an address.
+        if (!private && q.isNotBlank() && !Search.isUrlLike(q)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Surface(
+                    onClick = { BrowseForMe.start(q); onDone() },
+                    shape = CircleShape,
+                    color = cs.tertiaryContainer,
+                    contentColor = cs.onTertiaryContainer,
+                ) {
+                    Row(
+                        Modifier.padding(start = 16.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MIcon(Sym.Bolt, null, Modifier.size(18.dp), tint = cs.onTertiaryContainer)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Browse for me", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
+            Spacer(Modifier.height(8.dp))
+        }
+        LazyColumn(Modifier.heightIn(max = 380.dp)) {
             if (completing) item {
                 SuggestionRow(Sym.Public, Search.resolve(value.text), "Go to site", onClick = { go(value.text) })
             } else if (Search.isUrlLike(q)) item {

@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity(), Host {
         Engine.init(this)
         Perf.mark("engine")
         Notifier.ensureChannels(this)
+        Downloads.init(this)
         Notifier.cleanupStaleDownloads(this)
         Engine.runtime.webNotificationDelegate = Notifier
         Engine.runtime.activityDelegate = org.mozilla.geckoview.GeckoRuntime.ActivityDelegate { pi ->
@@ -217,6 +218,7 @@ class MainActivity : ComponentActivity(), Host {
         if (!isChangingConfigurations) {
             Browser.onBackground(keepActive = ownSheetOpen || authInFlight || inPip)
             dev.vis.ark.data.SessionStore.flush()
+            Downloads.flush()
         }
         if (Prefs.appLock && !authInFlight && !ownSheetOpen && !isChangingConfigurations) locked = true
     }

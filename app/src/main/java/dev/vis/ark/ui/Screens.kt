@@ -978,6 +978,9 @@ private fun DownloadTaskCard(activity: MainActivity, task: Downloads.Task, modif
             Text((if (isPaused) "Paused · " else "") + Downloads.progressText(activity, task), style = MaterialTheme.typography.bodySmall)
             val speed = if (isPaused) "" else Downloads.speedText(activity, task)
             if (speed.isNotBlank()) Text(speed, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            if (isPaused && task.error != null) {
+                Text(task.error, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { if (isPaused) Downloads.resume(activity, task.id) else Downloads.pause(activity, task.id) }) {
                     Text(if (isPaused) "Resume" else "Pause")
@@ -1001,11 +1004,14 @@ private fun FailedDownloadCard(activity: MainActivity, task: Downloads.Task, mod
                 Column(Modifier.weight(1f)) {
                     Text(task.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(task.error ?: "Download failed", style = MaterialTheme.typography.bodySmall, color = cs.error)
+                    if (task.outUri != null || task.filePath != null) {
+                        Text("Partial file kept · Retry continues it", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 if (task.canRetry) TextButton(onClick = { Downloads.retry(activity, task.id, task.source) }) { Text("Retry") }
-                TextButton(onClick = { Downloads.dismissFailed(activity, task.id) }) { Text("Dismiss") }
+                TextButton(onClick = { Downloads.dismissFailed(activity, task.id) }) { Text("Remove") }
             }
         }
     }

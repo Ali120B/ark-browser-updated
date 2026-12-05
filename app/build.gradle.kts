@@ -41,7 +41,7 @@ android {
         applicationId = "dev.vis.ark"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
+        versionCode = 28
         versionName = "1.8.0"
         buildConfigField("String", "UPDATE_REPO", "\"visiuun/ark-browser\"")
         buildConfigField("String", "FXA_CLIENT_ID", "\"${localString("fxa.clientId")}\"")
@@ -96,7 +96,13 @@ android {
 
     packaging {
         jniLibs { useLegacyPackaging = true }
-        resources { excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/*.version") }
+        resources { excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/*.version", "/META-INF/*.kotlin_module") }
+    }
+
+    // Ark's own strings are English-only. AndroidX and Application Services ship dozens of translations
+    // that are never shown; dropping them takes a few megabytes out of the APK without touching the UI.
+    androidResources {
+        localeFilters += listOf("en")
     }
 }
 

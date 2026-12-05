@@ -96,13 +96,15 @@ object FirefoxSync {
         started = true
         this.ctx = ctx.applicationContext
         FxaStore.init(this.ctx)
-        runCatching {
-            RustComponentsInitializer.init()
-            RustHttpConfig.setClient(lazy { HttpURLConnectionClient() })
-        }.onFailure { Log.w(TAG, "appservices init failed: ${it.javaClass.simpleName}") }
         lastSync = Prefs.syncLastAt
         email = Prefs.syncEmail
         io.execute {
+            // Application Services loads a large Rust library and sets up its HTTP client. Doing it here
+            // keeps it off the main thread: with Sync enabled, that was a visible pause on every start.
+            runCatching {
+                RustComponentsInitializer.init()
+                RustHttpConfig.setClient(lazy { HttpURLConnectionClient() })
+            }.onFailure { Log.w(TAG, "appservices init failed: ${it.javaClass.simpleName}") }
             runCatching {
                 val a = restore()
                 if (a != null) {

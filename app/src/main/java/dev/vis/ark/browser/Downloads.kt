@@ -33,7 +33,10 @@ import org.mozilla.geckoview.WebResponse
 import org.mozilla.geckoview.WebNotification
 import org.mozilla.geckoview.WebNotificationDelegate
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -46,7 +49,7 @@ object Downloads {
 
     enum class State { RUNNING, PAUSED, CANCELLED, FAILED, DONE }
 
-    /** One download in progress or one that failed recently. */
+    /** One download in progress, paused, or one that failed recently. */
     data class Task(
         val id: Long,
         val name: String,
@@ -60,21 +63,28 @@ object Downloads {
         val error: String? = null,
         val speed: Long = 0,
         val etaSec: Long? = null,
+        /** MediaStore content URI (API 29+) or a FileProvider URI, so a failure can be reopened. */
         val outUri: String? = null,
+        /** Absolute path, for Android 8/9 where the file is Ark's own. */
+        val filePath: String? = null,
         val private: Boolean = false,
     ) {
         val percent: Int? get() = if (total > 0) ((written * 100) / total).toInt().coerceIn(0, 100) else null
         val canRetry: Boolean get() = source.startsWith("http")
     }
 
+    /** The bytes already on disk for a resume. */
+    private class Dest(val uri: Uri, val file: File?, val offset: Long)
+
     val items = mutableStateListOf<Item>()
-    /** Running downloads by id. Written on the main thread, read by the UI and the foreground service. */
+    /** Running and paused downloads by id. Written on the main thread, read by the UI and the foreground service. */
     val active = mutableStateMapOf<Long, Task>()
-    /** Recent failures, newest first. In memory only: a failed download is not worth a stale row after a restart. */
+    /** Recent failures, newest first. Persisted, so Retry and Remove survive a restart. */
     val failed = mutableStateListOf<Task>()
 
     private val main = Handler(Looper.getMainLooper())
     private var loaded = false
+    private var tasksLoaded = false
     private val nextId = AtomicLong(System.currentTimeMillis())
     private val nextNotifId = AtomicInteger(20_000)
     private val notifIds = ConcurrentHashMap<Long, Int>()
@@ -82,7 +92,12 @@ object Downloads {
     private val streams = ConcurrentHashMap<Long, InputStream>()
     private val cancelled = ConcurrentHashMap.newKeySet<Long>()
     private val paused = ConcurrentHashMap.newKeySet<Long>()
+    /** Ids with a live worker thread. A restored task is paused with no worker until Resume. */
+    private val workers = ConcurrentHashMap.newKeySet<Long>()
+    private var lastPersistAt = 0L
     private const val FAILED_MAX = 20
+    private const val PREFS_ACTIVE = "downloadsActive"
+    private const val PREFS_FAILED = "downloadsFailed"
 
     private fun load() {
         if (loaded) return
@@ -96,11 +111,83 @@ object Downloads {
 
     fun all(): List<Item> { load(); return items }
 
+    /** Called once when Ark starts: brings back interrupted downloads and unresolved failures. */
+    fun init(ctx: Context) {
+        load()
+        if (tasksLoaded) return
+        tasksLoaded = true
+        val act = runCatching { JSONArray(Prefs.getString(PREFS_ACTIVE) ?: "[]") }.getOrDefault(JSONArray())
+        for (i in 0 until act.length()) {
+            val t = runCatching { taskFrom(act.getJSONObject(i)) }.getOrNull() ?: continue
+            if (t.private) continue
+            // The worker is gone with the old process. Keep the partial file and let the user resume it.
+            active[t.id] = t.copy(
+                state = State.PAUSED,
+                error = "Interrupted when Ark closed · tap Resume",
+                speed = 0,
+                etaSec = null,
+            )
+        }
+        val bad = runCatching { JSONArray(Prefs.getString(PREFS_FAILED) ?: "[]") }.getOrDefault(JSONArray())
+        for (i in 0 until bad.length()) {
+            val t = runCatching { taskFrom(bad.getJSONObject(i)) }.getOrNull() ?: continue
+            if (!t.private) failed += t.copy(state = State.FAILED)
+        }
+        persistTasks(force = true)
+    }
+
     private fun persist() {
         val arr = JSONArray()
         items.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("uri", it.uri).put("mime", it.mime).put("size", it.size).put("time", it.time).put("source", it.source)) }
         Prefs.putString("downloads", arr.toString())
     }
+
+    private fun taskJson(t: Task): JSONObject = JSONObject().apply {
+        put("id", t.id); put("name", t.name); put("mime", t.mime); put("source", t.source)
+        put("total", t.total); put("written", t.written)
+        put("startedAt", t.startedAt); put("updatedAt", t.updatedAt)
+        put("state", t.state.name)
+        if (t.error != null) put("error", t.error)
+        if (t.outUri != null) put("outUri", t.outUri)
+        if (t.filePath != null) put("filePath", t.filePath)
+        put("private", t.private)
+    }
+
+    private fun taskFrom(o: JSONObject) = Task(
+        id = o.getLong("id"),
+        name = o.optString("name"),
+        mime = o.optString("mime"),
+        source = o.optString("source"),
+        total = o.optLong("total", -1L),
+        written = o.optLong("written", 0L),
+        startedAt = o.optLong("startedAt", System.currentTimeMillis()),
+        updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+        state = runCatching { State.valueOf(o.optString("state")) }.getOrDefault(State.PAUSED),
+        error = if (o.isNull("error")) null else o.optString("error").takeIf { it.isNotBlank() },
+        outUri = if (o.isNull("outUri")) null else o.optString("outUri").takeIf { it.isNotBlank() },
+        filePath = if (o.isNull("filePath")) null else o.optString("filePath").takeIf { it.isNotBlank() },
+        private = o.optBoolean("private"),
+    )
+
+    /** Persist running/paused tasks (for a resume after Android kills Ark) and failures. Main thread only. */
+    private fun persistTasks(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastPersistAt < 1_500) return
+        lastPersistAt = now
+        val arr = JSONArray()
+        active.values.filter { !it.private }.forEach { arr.put(taskJson(it)) }
+        Prefs.putString(PREFS_ACTIVE, arr.toString())
+        persistFailed()
+    }
+
+    private fun persistFailed() {
+        val arr = JSONArray()
+        failed.filter { !it.private }.forEach { arr.put(taskJson(it)) }
+        Prefs.putString(PREFS_FAILED, arr.toString())
+    }
+
+    /** Write the current state now, e.g. when Ark goes to the background. */
+    fun flush() { if (tasksLoaded) persistTasks(force = true) }
 
     fun hasActive(): Boolean = active.isNotEmpty()
 
@@ -129,8 +216,6 @@ object Downloads {
         t.speed.takeIf { it > 0 }?.let { "${formatBytes(ctx, it)}/s" },
         etaText(t.etaSec),
     ).joinToString(" · ")
-
-    private fun sourceHost(source: String): String = runCatching { Uri.parse(source).host }.getOrNull()?.removePrefix("www.") ?: ""
 
     private fun header(r: WebResponse, name: String) = r.headers.entries.firstOrNull { it.key.equals(name, true) }?.value
 
@@ -168,42 +253,44 @@ object Downloads {
         val id = nextId.incrementAndGet()
         val task = Task(id, name, mime, source, total, private = private)
         streams[id] = body
+        workers += id
         main.post {
-            if (cancelled.contains(id)) { cleanupQuietly(body); return@post }
+            if (cancelled.contains(id)) { cleanupQuietly(body); workers.remove(id); return@post }
             active[id] = task
             Notifier.ensureChannels(ctx)
             Browser.host?.snack("Downloading $name")
+            persistTasks(force = true)
             DownloadService.ensure(ctx)
-            thread(name = "download-$id") { runDownload(ctx, task, body) }
+            thread(name = "download-$id") {
+                try { runDownload(ctx, task, body, null, 0) }
+                finally { workers.remove(id) }
+            }
         }
     }
 
-    private fun runDownload(ctx: Context, task: Task, body: InputStream) {
+    /**
+     * Reads [body] into [dest] (created when null). [startAt] is the number of bytes already in the
+     * destination; [append] must be true when those bytes are kept.
+     */
+    private fun runDownload(ctx: Context, task: Task, body: InputStream, dest: Dest?, startAt: Long) {
         val id = task.id
         val resolver = ctx.contentResolver
-        var outUri: Uri? = null
-        var outFile: File? = null
-        var written = 0L
+        var target = dest
+        var written = startAt
         var speed = 0.0
-        var lastBytes = 0L
+        var lastBytes = startAt
         var lastSample = System.currentTimeMillis()
         var lastUi = 0L
         try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, task.name)
-                    put(MediaStore.Downloads.MIME_TYPE, task.mime)
-                    put(MediaStore.Downloads.IS_PENDING, 1)
-                }
-                outUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw Exception("Storage unavailable")
-            } else {
-                val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)!!.apply { mkdirs() }
-                var f = File(dir, task.name); var i = 1
-                while (f.exists()) f = File(dir, task.name.substringBeforeLast('.') + " ($i)." + task.name.substringAfterLast('.', "bin")).also { i++ }
-                outFile = f
-                outUri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+            val d = target ?: createDest(ctx, task).also { target = it }
+            // Remember where the bytes are going before the first chunk: if Android kills Ark right away,
+            // the next start can still find (and resume) this file.
+            main.post {
+                active[id]?.let { active[id] = it.copy(outUri = d.uri.toString(), filePath = d.file?.absolutePath) }
+                persistTasks(force = true)
             }
-            resolver.openOutputStream(outUri!!)!!.use { out ->
+            val append = startAt > 0
+            openOutput(ctx, d, append).use { out ->
                 body.use { input ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
@@ -228,13 +315,14 @@ object Downloads {
                                     updatedAt = now,
                                     speed = speed.roundToInt().toLong(),
                                     etaSec = if (task.total > 0 && speed > 1) ((task.total - written) / speed).toLong().coerceAtLeast(0) else null,
-                                    outUri = outUri?.toString(),
+                                    outUri = d.uri.toString(),
+                                    filePath = d.file?.absolutePath,
                                 )
                                 main.post {
-                                    // A cancel may have removed the task while this update was queued. Do not
-                                    // resurrect its row or notification after the user cancelled it.
+                                    // A cancel or pause may have changed the task while this update was queued.
                                     if (active[id]?.state == State.RUNNING) {
                                         active[id] = update
+                                        persistTasks()
                                         DownloadService.refresh(ctx)
                                         // The foreground service owns the running notification (one summary, no
                                         // duplicate). Only fall back to a per-download notification if it could
@@ -248,38 +336,41 @@ object Downloads {
                 }
             }
             if (cancelled.contains(id)) throw CancelledDownload()
-            if (task.total > 0 && written < task.total) throw java.io.IOException("The site closed the connection before the file finished.")
+            if (task.total > 0 && written < task.total) throw IOException("The site closed the connection before the file finished.")
             if (Build.VERSION.SDK_INT >= 29) {
-                val rows = resolver.update(outUri!!, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-                if (rows <= 0) throw java.io.IOException("Couldn't finish saving the file.")
+                val rows = resolver.update(d.uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                if (rows <= 0) throw IOException("Couldn't finish saving the file.")
             }
-            val item = Item(id, task.name, outUri.toString(), task.mime, written, System.currentTimeMillis(), task.source.take(500))
+            val item = Item(id, task.name, d.uri.toString(), task.mime, written, System.currentTimeMillis(), task.source.take(500))
             main.post {
                 active.remove(id)
                 streams.remove(id)
                 cancelled.remove(id); paused.remove(id)
                 if (!task.private) { items.add(0, item); persist() }
+                persistTasks(force = true)
                 DownloadService.refresh(ctx)
                 Browser.host?.snack("Downloaded ${task.name}", "Open") { open(ctx, item) }
                 Notifier.done(ctx, id, item)
             }
         } catch (e: CancelledDownload) {
-            deletePartial(resolver, outUri, outFile)
+            target?.let { deletePartial(ctx, it) }
             main.post {
                 active.remove(id)
                 streams.remove(id)
                 cancelled.remove(id); paused.remove(id)
+                persistTasks(force = true)
                 DownloadService.refresh(ctx)
                 Notifier.cancel(ctx, id)
             }
         } catch (e: Exception) {
-            deletePartial(resolver, outUri, outFile)
             if (cancelled.contains(id) || e is CancelledDownload) {
                 // Closing the stream to cancel makes read() throw: that is a cancel, not a failure.
+                target?.let { deletePartial(ctx, it) }
                 main.post {
                     active.remove(id)
                     streams.remove(id)
                     cancelled.remove(id); paused.remove(id)
+                    persistTasks(force = true)
                     DownloadService.refresh(ctx)
                     Notifier.cancel(ctx, id)
                 }
@@ -287,11 +378,17 @@ object Downloads {
             }
             // A response body that stops early often throws a bare "Unknown error". If the file is short of the
             // advertised length, say what actually happened.
-            val error = if (task.total > 0 && written < task.total && e is java.io.IOException)
+            val error = if (task.total > 0 && written < task.total && e is IOException)
                 "The site closed the connection before the file finished."
             else friendly(e)
+            // Keep the partial file when there is something to resume from. Retry continues it with a Range
+            // request instead of starting over; Dismiss or Cancel deletes it.
+            val keep = target != null && written > 0 && task.source.startsWith("http") && task.total != 0L
+            if (!keep) target?.let { deletePartial(ctx, it) }
             val failedTask = task.copy(
-                written = written, state = State.FAILED, error = error, updatedAt = System.currentTimeMillis(), outUri = null,
+                written = written, state = State.FAILED, error = error, updatedAt = System.currentTimeMillis(),
+                outUri = if (keep) target?.uri?.toString() else null,
+                filePath = if (keep) target?.file?.absolutePath else null,
             )
             main.post {
                 active.remove(id)
@@ -299,6 +396,7 @@ object Downloads {
                 cancelled.remove(id); paused.remove(id)
                 failed.add(0, failedTask)
                 while (failed.size > FAILED_MAX) failed.removeAt(failed.lastIndex)
+                persistTasks(force = true)
                 DownloadService.refresh(ctx)
                 Browser.host?.snack("Download failed: $error")
                 Notifier.failed(ctx, failedTask)
@@ -308,9 +406,73 @@ object Downloads {
 
     private class CancelledDownload : Exception("Cancelled")
 
-    private fun deletePartial(resolver: android.content.ContentResolver, uri: Uri?, file: File?) {
-        runCatching { if (uri != null && Build.VERSION.SDK_INT >= 29) resolver.delete(uri, null, null) }
-        runCatching { file?.delete() }
+    private fun createDest(ctx: Context, task: Task): Dest {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, task.name)
+                put(MediaStore.Downloads.MIME_TYPE, task.mime)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("Storage unavailable")
+            return Dest(uri, null, 0)
+        }
+        val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)!!.apply { mkdirs() }
+        var f = File(dir, task.name); var i = 1
+        while (f.exists()) f = File(dir, task.name.substringBeforeLast('.') + " ($i)." + task.name.substringAfterLast('.', "bin")).also { i++ }
+        return Dest(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f), f, 0)
+    }
+
+    /** Reopen the file a previous attempt wrote, to resume from its real size. */
+    private fun reopenDest(ctx: Context, task: Task): Dest? {
+        if (!task.filePath.isNullOrBlank()) {
+            val f = File(task.filePath)
+            if (!f.exists()) return null
+            return Dest(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f), f, f.length())
+        }
+        val out = task.outUri ?: return null
+        if (Build.VERSION.SDK_INT < 29) return null
+        val uri = Uri.parse(out)
+        val size = runCatching { ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull() ?: return null
+        return Dest(uri, null, size)
+    }
+
+    /** A resumed task whose partial file already has every byte: just publish it as a finished download. */
+    private fun finishExisting(ctx: Context, task: Task, dest: Dest, size: Long) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 29 && dest.file == null) {
+                ctx.contentResolver.update(dest.uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            }
+        }
+        val item = Item(task.id, task.name, dest.uri.toString(), task.mime, size, System.currentTimeMillis(), task.source.take(500))
+        main.post {
+            active.remove(task.id)
+            streams.remove(task.id)
+            cancelled.remove(task.id); paused.remove(task.id)
+            if (!task.private) { items.add(0, item); persist() }
+            persistTasks(force = true)
+            DownloadService.refresh(ctx)
+            Browser.host?.snack("Downloaded ${task.name}", "Open") { open(ctx, item) }
+            Notifier.done(ctx, task.id, item)
+        }
+    }
+
+    private fun openOutput(ctx: Context, dest: Dest, append: Boolean): OutputStream {
+        dest.file?.let { return FileOutputStream(it, append) }
+        val mode = if (append) "wa" else "wt"
+        return ctx.contentResolver.openOutputStream(dest.uri, mode) ?: throw IOException("Storage unavailable")
+    }
+
+    private fun deletePartial(ctx: Context, dest: Dest) {
+        runCatching { if (dest.file != null) dest.file.delete() }
+        if (dest.file == null && Build.VERSION.SDK_INT >= 29) runCatching { ctx.contentResolver.delete(dest.uri, null, null) }
+    }
+
+    private fun deleteTaskPartial(ctx: Context, task: Task) {
+        if (!task.filePath.isNullOrBlank()) runCatching { File(task.filePath).delete() }
+        val out = task.outUri
+        if (task.filePath.isNullOrBlank() && out != null && Build.VERSION.SDK_INT >= 29) {
+            runCatching { ctx.contentResolver.delete(Uri.parse(out), null, null) }
+        }
     }
 
     private fun cleanupQuietly(body: InputStream) {
@@ -321,7 +483,7 @@ object Downloads {
         is SecurityException -> "Couldn't write to Downloads"
         is java.net.UnknownHostException -> "No connection"
         is java.net.SocketTimeoutException -> "The connection timed out"
-        is java.io.IOException -> e.message?.takeIf { it.isNotBlank() } ?: "The connection was interrupted"
+        is IOException -> e.message?.takeIf { it.isNotBlank() } ?: "The connection was interrupted"
         else -> e.message?.takeIf { it.isNotBlank() } ?: "Something went wrong"
     }
 
@@ -337,6 +499,7 @@ object Downloads {
         main.post {
             failed.add(0, task)
             while (failed.size > FAILED_MAX) failed.removeAt(failed.lastIndex)
+            persistFailed()
             Browser.host?.snack("Download failed: $error")
             Notifier.failed(ctx, task)
         }
@@ -349,7 +512,9 @@ object Downloads {
         paused.remove(id)
         runCatching { streams.remove(id)?.close() }
         active.remove(id)
+        deleteTaskPartial(ctx, task)
         main.post {
+            persistTasks(force = true)
             DownloadService.refresh(ctx)
             Notifier.cancel(ctx, id)
             if (!quiet) Browser.host?.snack("Download cancelled: ${task.name.take(40)}")
@@ -371,22 +536,107 @@ object Downloads {
         val update = task.copy(state = State.PAUSED, updatedAt = System.currentTimeMillis())
         active[id] = update
         main.post {
+            persistTasks(force = true)
             DownloadService.refresh(ctx)
             if (!DownloadService.isRunning) Notifier.progress(ctx, update)
             if (!quiet) Browser.host?.snack("Paused ${task.name.take(40)}")
         }
     }
 
+    /**
+     * Resumes a paused download. A live worker just carries on; a task restored after the process died
+     * starts a fresh worker that asks the server for the bytes after the ones already on disk.
+     */
     fun resume(ctx: Context, id: Long, quiet: Boolean = false) {
         val task = active[id] ?: return
         if (task.state != State.PAUSED) return
-        paused.remove(id)
-        val update = task.copy(state = State.RUNNING, updatedAt = System.currentTimeMillis())
-        active[id] = update
+        if (workers.contains(id)) {
+            paused.remove(id)
+            val update = task.copy(state = State.RUNNING, error = null, updatedAt = System.currentTimeMillis())
+            active[id] = update
+            main.post {
+                persistTasks(force = true)
+                DownloadService.refresh(ctx)
+                if (!DownloadService.isRunning) Notifier.progress(ctx, update)
+                if (!quiet) Browser.host?.snack("Resumed ${task.name.take(40)}")
+            }
+            return
+        }
+        restart(ctx, task, quiet)
+    }
+
+    /** Start a worker for a restored/failed task, continuing the partial file with a Range request. */
+    private fun restart(ctx: Context, task: Task, quiet: Boolean) {
+        if (!task.source.startsWith("http")) {
+            Browser.host?.snack("Can't resume this download")
+            return
+        }
+        val id = task.id
+        if (!workers.add(id)) return
+        cancelled.remove(id); paused.remove(id)
+        val started = task.copy(state = State.RUNNING, error = null, speed = 0, etaSec = null, updatedAt = System.currentTimeMillis())
+        active[id] = started
         main.post {
+            Notifier.ensureChannels(ctx)
+            persistTasks(force = true)
+            DownloadService.ensure(ctx)
+            if (!quiet) Browser.host?.snack("Resuming ${task.name.take(40)}")
+        }
+        thread(name = "download-$id") {
+            try {
+                val dest = reopenDest(ctx, task)
+                val from = dest?.offset ?: 0L
+                // The bytes were all written before Android killed Ark; there is nothing left to fetch.
+                if (dest != null && from > 0 && task.total > 0 && from >= task.total) {
+                    finishExisting(ctx, started, dest, from)
+                    return@thread
+                }
+                val response = fetchRange(ctx, task.source, from, task.private)
+                val body = response?.body ?: throw IOException("The site did not answer")
+                if (from > 0 && response.statusCode == 206) {
+                    runDownload(ctx, started.copy(total = totalOf(response, from).takeIf { it > 0 } ?: task.total), body, dest, from)
+                } else {
+                    // The server ignored Range (or there was nothing to resume): write the file again.
+                    runDownload(ctx, started.copy(total = totalOf(response, 0).takeIf { it > 0 } ?: task.total), body, dest, 0)
+                }
+            } catch (e: Exception) {
+                failResume(ctx, task, e)
+            } finally {
+                workers.remove(id)
+            }
+        }
+    }
+
+    private fun fetchRange(ctx: Context, url: String, from: Long, private: Boolean): WebResponse? = runCatching {
+        val req = WebRequest.Builder(url).apply { if (from > 0) addHeader("Range", "bytes=$from-") }.build()
+        GeckoWebExecutor(Engine.runtime)
+            .fetch(req, if (private) GeckoWebExecutor.FETCH_FLAGS_PRIVATE else GeckoWebExecutor.FETCH_FLAGS_NONE)
+            .withHandler(main)
+            .poll(45_000)
+    }.getOrNull()
+
+    private fun totalOf(r: WebResponse, from: Long): Long {
+        header(r, "content-range")?.let { cr ->
+            Regex("""/\s*(\d+)""").find(cr)?.groupValues?.get(1)?.toLongOrNull()?.let { return it }
+        }
+        val len = header(r, "content-length")?.toLongOrNull() ?: return -1
+        return if (from > 0 && r.statusCode == 206) from + len else len
+    }
+
+    /** A resume that could not even start the request: put the task back in the failed list, keeping bytes. */
+    private fun failResume(ctx: Context, task: Task, e: Throwable) {
+        val error = friendly(e)
+        val failedTask = task.copy(state = State.FAILED, error = error, speed = 0, etaSec = null, updatedAt = System.currentTimeMillis())
+        main.post {
+            active.remove(task.id)
+            cancelled.remove(task.id); paused.remove(task.id)
+            failed.removeAll { it.id == task.id }
+            failed.add(0, failedTask)
+            while (failed.size > FAILED_MAX) failed.removeAt(failed.lastIndex)
+            persistTasks(force = true)
             DownloadService.refresh(ctx)
-            if (!DownloadService.isRunning) Notifier.progress(ctx, update)
-            if (!quiet) Browser.host?.snack("Resumed ${task.name.take(40)}")
+            Browser.host?.snack("Download failed: $error")
+            Notifier.failed(ctx, failedTask)
         }
     }
 
@@ -404,18 +654,26 @@ object Downloads {
         Browser.host?.snack("Downloads resumed")
     }
 
-    /** Retry a failed download. [source] is passed by the notification action so it also works after a restart. */
+    /** Retry a failed download, continuing its partial file. [source] is passed by the notification action. */
     fun retry(ctx: Context, id: Long, source: String? = null) {
         val task = failed.firstOrNull { it.id == id }
         val url = task?.source ?: source
         if (task != null) failed.remove(task)
+        persistFailed()
         Notifier.cancel(ctx, id)
-        if (url != null && url.startsWith("http")) fetch(ctx, url, null, task?.private == true)
-        else Browser.host?.snack("Can't retry this download")
+        if (url != null && url.startsWith("http")) {
+            val t = task ?: Task(nextId.incrementAndGet(), runCatching { Uri.parse(url).lastPathSegment }.getOrNull() ?: "Download", "", url, -1, state = State.FAILED)
+            restart(ctx, t.copy(id = t.id, source = url, private = t.private), quiet = false)
+        } else Browser.host?.snack("Can't retry this download")
     }
 
     fun dismissFailed(ctx: Context, id: Long) {
-        failed.firstOrNull { it.id == id }?.let { failed.remove(it) }
+        val t = failed.firstOrNull { it.id == id }
+        if (t != null) {
+            failed.remove(t)
+            deleteTaskPartial(ctx, t)
+            persistFailed()
+        }
         Notifier.cancel(ctx, id)
     }
 
@@ -465,8 +723,10 @@ object Notifier : WebNotificationDelegate {
         if (cleanedStale) return
         cleanedStale = true
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        for (id in 20_000..20_199) nm.cancel(id)
-        if (!DownloadService.isRunning) nm.cancel(90_001)
+        Thread {
+            for (id in 20_000..20_199) nm.cancel(id)
+            if (!DownloadService.isRunning) nm.cancel(90_001)
+        }.start()
     }
 
     private fun allowed() = Build.VERSION.SDK_INT < 33 ||
