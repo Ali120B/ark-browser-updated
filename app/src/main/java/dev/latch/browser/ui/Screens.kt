@@ -544,50 +544,33 @@ fun SettingsScreen(
         onDismissRequest = { pinsDialog = false },
         title = { Text("Pins widget") },
         text = {
-            Column {
-                Text(
-                    if (Prefs.pins.isEmpty()) "Pin a page from the menu to add it here."
-                    else "Choose pins to show. Leave all unchecked to show every pin.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
-                )
-                if (Prefs.pins.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
+            if (Prefs.pins.isEmpty()) {
+                Text("Pin a site from Latch’s menu first, then choose which pins appear in the widget.")
+            } else {
+                Column {
                     Column(
                         Modifier.heightIn(max = 360.dp)
                             .verticalScroll(androidx.compose.foundation.rememberScrollState()),
                     ) {
                         Prefs.pins.forEach { pin ->
-                            val selected = pin.url in widgetSel
-                            Row(
-                                Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                                    .toggleable(selected, role = androidx.compose.ui.semantics.Role.Checkbox) { checked ->
-                                        if (checked) widgetSel.add(pin.url) else widgetSel.remove(pin.url)
-                                    },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(checked = selected, onCheckedChange = null)
-                                Spacer(Modifier.width(10.dp))
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = pin.url in widgetSel,
+                                    onCheckedChange = { on -> if (on) widgetSel.add(pin.url) else widgetSel.remove(pin.url) },
+                                )
+                                Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(
-                                        pin.title.ifBlank { pin.url },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        pin.url,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = cs.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Text(pin.title.ifBlank { pin.url }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(pin.url, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
                     }
+                    Text(
+                        "Leave every box unchecked to show all pins.",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
             }
         },

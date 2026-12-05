@@ -7,12 +7,14 @@ import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -443,22 +445,32 @@ fun LatchRoot(activity: MainActivity) {
         // ---- Sheets (Arc-style)
         ArcSheet(sheet != null, onDismiss = { sheet = null }, dragEnabled = sheet !is Sheet.Search) {
             val t = Browser.current
-            AnimatedContent(
-                targetState = sheet ?: lastSheet,
-                transitionSpec = {
-                    val toSite = targetState == Sheet.Site
-                    (fadeIn(tween(170)) + slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { width -> if (toSite) width / 5 else -width / 5 }) togetherWith
-                        (fadeOut(tween(130)) + slideOutHorizontally(tween(210, easing = FastOutSlowInEasing)) { width -> if (toSite) -width / 6 else width / 6 })
-                },
-                label = "sheet-content",
-            ) { s ->
-                when (s) {
-                    is Sheet.Search -> SearchSheetContent(activity, s.prefill, s.private, s.newTab, onDone = { sheet = null })
-                    Sheet.Menu -> MenuSheetContent(t, ::menuAction, onDismiss = { sheet = null })
+            val activeSheet = sheet ?: lastSheet
+            if (activeSheet == Sheet.Menu || activeSheet == Sheet.Site) {
+                AnimatedContent(
+                    targetState = activeSheet,
+                    transitionSpec = {
+                        if (initialState == Sheet.Menu && targetState == Sheet.Site) {
+                            (fadeIn(tween(180)) + slideInVertically(tween(300, easing = FastOutSlowInEasing)) { height -> height / 3 }) togetherWith
+                                (fadeOut(tween(150)) + slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { height -> -height / 8 })
+                        } else {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        }
+                    },
+                    label = "menu-to-site-settings",
+                ) { s ->
+                    when (s) {
+                        Sheet.Menu -> MenuSheetContent(t, ::menuAction, onDismiss = { sheet = null })
+                        Sheet.Site -> if (t != null) SiteSettingsContent(t, onDone = { sheet = null })
+                        else -> Unit
+                    }
+                }
+            } else {
+                when (activeSheet) {
+                    is Sheet.Search -> SearchSheetContent(activity, activeSheet.prefill, activeSheet.private, activeSheet.newTab, onDone = { sheet = null })
                     Sheet.Summary -> if (t != null) SummaryContent(t)
                     Sheet.Translate -> if (t != null) TranslateContent(t, onDone = { sheet = null })
-                    Sheet.Site -> if (t != null) SiteSettingsContent(t, onDone = { sheet = null })
-                    null -> Unit
+                    else -> Unit
                 }
             }
         }
