@@ -11,6 +11,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -441,13 +443,23 @@ fun LatchRoot(activity: MainActivity) {
         // ---- Sheets (Arc-style)
         ArcSheet(sheet != null, onDismiss = { sheet = null }, dragEnabled = sheet !is Sheet.Search) {
             val t = Browser.current
-            when (val s = sheet ?: lastSheet) {
-                is Sheet.Search -> SearchSheetContent(activity, s.prefill, s.private, s.newTab, onDone = { sheet = null })
-                Sheet.Menu -> MenuSheetContent(t, ::menuAction, onDismiss = { sheet = null })
-                Sheet.Summary -> if (t != null) SummaryContent(t)
-                Sheet.Translate -> if (t != null) TranslateContent(t, onDone = { sheet = null })
-                Sheet.Site -> if (t != null) SiteSettingsContent(t, onDone = { sheet = null })
-                null -> Unit
+            AnimatedContent(
+                targetState = sheet ?: lastSheet,
+                transitionSpec = {
+                    val toSite = targetState == Sheet.Site
+                    (fadeIn(tween(170)) + slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { width -> if (toSite) width / 5 else -width / 5 }) togetherWith
+                        (fadeOut(tween(130)) + slideOutHorizontally(tween(210, easing = FastOutSlowInEasing)) { width -> if (toSite) -width / 6 else width / 6 })
+                },
+                label = "sheet-content",
+            ) { s ->
+                when (s) {
+                    is Sheet.Search -> SearchSheetContent(activity, s.prefill, s.private, s.newTab, onDone = { sheet = null })
+                    Sheet.Menu -> MenuSheetContent(t, ::menuAction, onDismiss = { sheet = null })
+                    Sheet.Summary -> if (t != null) SummaryContent(t)
+                    Sheet.Translate -> if (t != null) TranslateContent(t, onDone = { sheet = null })
+                    Sheet.Site -> if (t != null) SiteSettingsContent(t, onDone = { sheet = null })
+                    null -> Unit
+                }
             }
         }
 

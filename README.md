@@ -14,7 +14,7 @@ No ads, no tracking, no account required. Everything the web asks for actually w
 <br><br>
 
 <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+">
-<img src="https://img.shields.io/badge/version-2.2.0-8E3F63?style=flat-square" alt="Version 2.2.0">
+<img src="https://img.shields.io/badge/version-2.2.1-8E3F63?style=flat-square" alt="Version 2.2.1">
 <img src="https://img.shields.io/badge/engine-GeckoView%20(Firefox)-ff7139?style=flat-square&logo=firefox&logoColor=white" alt="GeckoView">
 <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%20%2B%20credit-black?style=flat-square" alt="PolyForm Noncommercial 1.0.0 + Ark terms">
 <img src="https://img.shields.io/badge/written%20in-Kotlin%20%2B%20Compose-black?style=flat-square" alt="Kotlin + Jetpack Compose">
@@ -27,19 +27,19 @@ No ads, no tracking, no account required. Everything the web asks for actually w
 
 ## Screenshots
 
-<table>
+<table align="center">
   <tr>
-    <td align="center"><img src="docs/screenshots/home_ss.jpg" width="210" alt="Latch home screen with pinned sites and local weather"/><br/><strong>Home</strong></td>
-    <td align="center"><img src="docs/screenshots/browseforme_ss.jpg" width="210" alt="Browse for me buttons beside search suggestions"/><br/><strong>Browse for me</strong></td>
-    <td align="center"><img src="docs/screenshots/browserformeAnswer_ss.jpg" width="210" alt="AI answer with numbered sources"/><br/><strong>Cited answers</strong></td>
+    <td align="center" valign="top"><p align="center"><img src="docs/screenshots/home_ss.jpg" width="210" alt="Latch home screen with pinned sites and local weather"/></p><p align="center"><strong>Home</strong></p></td>
+    <td align="center" valign="top"><p align="center"><img src="docs/screenshots/browseforme_ss.jpg" width="210" alt="Browse for me buttons beside search suggestions"/></p><p align="center"><strong>Browse for me</strong></p></td>
+    <td align="center" valign="top"><p align="center"><img src="docs/screenshots/browserformeAnswer_ss.jpg" width="210" alt="AI answer with numbered sources"/></p><p align="center"><strong>Cited answers</strong></p></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/tabSwitcher_ss.jpg" width="210" alt="Swipeable tab switcher with page previews"/><br/><strong>Tab switcher</strong></td>
-    <td align="center"><img src="docs/screenshots/quickbar_ss.jpg" width="210" alt="Quick browser menu with page actions"/><br/><strong>Quick menu</strong></td>
-    <td align="center"><img src="docs/screenshots/settings_ss.jpg" width="210" alt="Latch appearance settings"/><br/><strong>Settings</strong></td>
+    <td align="center" valign="top"><p align="center"><img src="docs/screenshots/tabSwitcher_ss.jpg" width="210" alt="Swipeable tab switcher with page previews"/></p><p align="center"><strong>Tab switcher</strong></p></td>
+    <td align="center" valign="top"><p align="center"><img src="docs/screenshots/quickbar_ss.jpg" width="210" alt="Quick browser menu with page actions"/></p><p align="center"><strong>Quick menu</strong></p></td>
+    <td align="center" valign="top"><p align="center"><img src="docs/screenshots/settings_ss.jpg" width="210" alt="Latch appearance settings"/></p><p align="center"><strong>Settings</strong></p></td>
   </tr>
   <tr>
-    <td colspan="3" align="center"><img src="docs/screenshots/aiprovider_ss.jpg" width="210" alt="Custom AI provider settings with a blank API key field"/><br/><strong>Custom AI providers</strong></td>
+    <td colspan="3" align="center"><p align="center"><img src="docs/screenshots/aiprovider_ss.jpg" width="210" alt="Custom AI provider settings with a blank API key field"/></p><p align="center"><strong>Custom AI providers</strong></p></td>
   </tr>
 </table>
 

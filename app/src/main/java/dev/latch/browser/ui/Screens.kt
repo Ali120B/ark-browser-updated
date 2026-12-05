@@ -368,8 +368,7 @@ fun SettingsScreen(
             item {
                 SettingBlock("How sleeping works", 1, 4) {
                     Text(
-                        "A sleeping tab keeps its place, history and scroll position but uses no memory or battery, and reloads when you open it. " +
-                            "Tabs playing audio or video, on a call, private tabs and sites you keep awake never sleep. Latch also sleeps tabs when the phone runs short of memory.",
+                        "Sleeping tabs save memory and restore your place when reopened. Media, calls, private tabs and sites marked Keep awake are exempt.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -462,11 +461,9 @@ fun SettingsScreen(
             item {
                 SettingBlock("Latch ${dev.latch.browser.BuildConfig.VERSION_NAME}", 0, 1) {
                     Text(
-                        "Latch · based on Ark by visiuun (github.com/visiuun/ark-browser)\n" +
-                            "Free for noncommercial use: PolyForm Noncommercial 1.0.0 + the Ark Additional Terms; credit required\n\n" +
-                            "Engine: Mozilla GeckoView ${org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION} (Firefox)\n" +
-                            "UI: Material 3 Expressive\n" +
-                            "Data: Open-Meteo, OpenStreetMap Nominatim, Wikipedia, Hacker News, DuckDuckGo suggestions — all free, no accounts.",
+                        "Based on Ark by visiuun · GeckoView ${org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION}\n" +
+                            "Material 3 Expressive · PolyForm Noncommercial 1.0.0 + Ark terms\n" +
+                            "Data: Open-Meteo, OpenStreetMap, Wikipedia, Hacker News and DuckDuckGo.",
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                     )
                 }
@@ -547,29 +544,51 @@ fun SettingsScreen(
         onDismissRequest = { pinsDialog = false },
         title = { Text("Pins widget") },
         text = {
-            if (Prefs.pins.isEmpty()) {
-                Text("Pin a site from Latch’s menu first, then choose which pins appear in the widget.")
-            } else {
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(Prefs.pins) { pin ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = pin.url in widgetSel,
-                                onCheckedChange = { on -> if (on) widgetSel.add(pin.url) else widgetSel.remove(pin.url) },
-                            )
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(pin.title.ifBlank { pin.url }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(pin.url, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column {
+                Text(
+                    if (Prefs.pins.isEmpty()) "Pin a page from the menu to add it here."
+                    else "Choose pins to show. Leave all unchecked to show every pin.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+                if (Prefs.pins.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Column(
+                        Modifier.heightIn(max = 360.dp)
+                            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    ) {
+                        Prefs.pins.forEach { pin ->
+                            val selected = pin.url in widgetSel
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                    .toggleable(selected, role = androidx.compose.ui.semantics.Role.Checkbox) { checked ->
+                                        if (checked) widgetSel.add(pin.url) else widgetSel.remove(pin.url)
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(checked = selected, onCheckedChange = null)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        pin.title.ifBlank { pin.url },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        pin.url,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                Text(
-                    "Leave every box unchecked to show all pins.",
-                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
             }
         },
         confirmButton = {
@@ -1565,16 +1584,16 @@ fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onClose: () -> Unit, 
                     Column(Modifier.padding(20.dp)) {
                         Text(
                             if (FirefoxSync.signedIn) "Connected to Mozilla" else "Sync with Firefox or Zen",
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             when {
                                 !FirefoxSync.available -> "This build has no Mozilla OAuth client, so Sync is hidden."
                                 FirefoxSync.signedIn -> "${FirefoxSync.email.ifBlank { Prefs.syncEmail }} · ${syncAgo(FirefoxSync.lastSync)}"
-                                else -> "One account, end-to-end encrypted. Sign in with the same Mozilla account your desktop Firefox or Zen uses."
+                                else -> "Use the Mozilla account from your other Firefox devices."
                             },
-                            style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                         )
                         if (FirefoxSync.syncing) {
                             Spacer(Modifier.height(10.dp))
@@ -1594,8 +1613,7 @@ fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onClose: () -> Unit, 
                 item { Spacer(Modifier.height(12.dp)) }
                 item {
                     Text(
-                        "Latch talks to the same Firefox Sync servers as Firefox and Zen, using Mozilla's own protocol. " +
-                            "Records are encrypted on this device; Mozilla stores only ciphertext. Sign-in opens accounts.firefox.com in a tab.",
+                        "Sync uses Firefox's encrypted service. Sign-in opens accounts.firefox.com.",
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
@@ -1643,9 +1661,8 @@ fun SyncScreen(activity: MainActivity, onBack: () -> Unit, onClose: () -> Unit, 
             item { Spacer(Modifier.height(20.dp)) }
             item {
                 Text(
-                    "Latch does not run a sync server and never sees your data in plain text. " +
-                        "Private tabs and Fire-mode data are never uploaded.",
-                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    "Private tabs and Fire-mode data stay on this phone.",
+                    style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )
             }
