@@ -68,6 +68,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -78,6 +80,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.offset
@@ -306,6 +309,7 @@ fun TabSwitcher(onClose: () -> Unit, onNewTab: (Boolean) -> Unit, onSettings: ()
 private val SpacePalette = listOf(
     0xFF8E3F63, 0xFF2F6B5F, 0xFF3D5A96, 0xFF8A5A2B, 0xFF6B4E8E, 0xFF3F6B33,
 )
+private val SpaceColorNames = listOf("Rose", "Forest", "Ocean", "Amber", "Violet", "Leaf")
 
 internal fun SpaceColor(index: Int): Color = Color(SpacePalette[index.coerceIn(0, SpacePalette.size - 1)])
 
@@ -377,46 +381,81 @@ private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String,
         onDismissRequest = onDismiss,
         title = { Text(if (editing == null) "New space" else "Edit space") },
         text = {
-            Column {
-                // Icon first: a round picker with the chosen emoji, labelled to its right.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(48.dp).clip(CircleShape)
-                            .background(if (emoji.isBlank()) SpaceColor(color).copy(alpha = 0.22f) else cs.surfaceContainerHigh)
-                            .clickable { picking = true },
-                        contentAlignment = Alignment.Center,
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(latchCorner(24.dp)),
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (emoji.isBlank()) MIcon(Sym.Add, "Pick an icon", Modifier.size(22.dp), tint = cs.onSurfaceVariant)
-                        else Text(emoji, style = MaterialTheme.typography.headlineSmall)
+                        Box(
+                            Modifier.size(52.dp).clip(CircleShape)
+                                .background(SpaceColor(color))
+                                .clickable(role = Role.Button) { picking = true }
+                                .semantics { contentDescription = "Choose space emoji" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (emoji.isNotBlank()) {
+                                Text(emoji, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+                            } else if (name.isNotBlank()) {
+                                Text(name.trim().take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            } else {
+                                MIcon(Sym.Add, "Choose space emoji", Modifier.size(22.dp), tint = Color.White)
+                            }
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("SPACE PREVIEW", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                name.ifBlank { "Your space" },
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text("Tap icon to choose emoji", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                        if (emoji.isNotBlank()) TextButton(onClick = { emoji = "" }) { Text("Clear") }
                     }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Icon", style = MaterialTheme.typography.titleMedium)
-                        Text("Optional — tap to pick an emoji", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    }
-                    if (emoji.isNotBlank()) TextButton(onClick = { emoji = "" }) { Text("Clear") }
                 }
-                Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = name, onValueChange = { if (it.length <= 24) name = it },
                     label = { Text("Name") }, placeholder = { Text("Work, Recipes…") }, singleLine = true,
+                    shape = RoundedCornerShape(latchCorner(18.dp)),
+                    supportingText = { Text("${name.length}/24", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End) },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    repeat(SpacePalette.size) { i ->
-                        Box(
-                            Modifier.size(34.dp).clip(CircleShape)
-                                .background(SpaceColor(i))
-                                .clickable { color = i },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (color == i) MIcon(Sym.Check, "Selected color", Modifier.size(18.dp), tint = Color.White)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("COLOR", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                        Spacer(Modifier.width(8.dp))
+                        Text(SpaceColorNames[color], style = MaterialTheme.typography.labelMedium, color = cs.primary)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        repeat(SpacePalette.size) { i ->
+                            Box(
+                                Modifier.size(34.dp).clip(CircleShape)
+                                    .background(SpaceColor(i))
+                                    .selectable(selected = color == i, role = Role.RadioButton) { color = i }
+                                    .semantics { contentDescription = SpaceColorNames[i] },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (color == i) MIcon(Sym.Check, "Selected color", Modifier.size(18.dp), tint = Color.White)
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("Spaces stay on this phone. Their tabs and pins are not synced.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Surface(shape = RoundedCornerShape(latchCorner(16.dp)), color = cs.surfaceContainerLow) {
+                    Text(
+                        "Spaces stay on this phone. Their tabs and pins are not synced.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
             }
         },
         confirmButton = { TextButton(onClick = { onSave(name, color, emoji) }) { Text(if (editing == null) "Create" else "Save") } },

@@ -50,7 +50,7 @@ android {
         targetSdk = 36
         versionCode = 31
         versionName = "2.1.0"
-        buildConfigField("String", "UPDATE_REPO", "\"Ali120B/ark-browser-updated\"")
+        buildConfigField("String", "UPDATE_REPO", "\"Ali120B/latch-browser\"")
         // SHA-256 of the release signing certificate (CN=Latch Fork). The updater refuses any APK signed
         // by a different key, even if the download URL came from the right repository.
         buildConfigField("String", "UPDATE_CERT_SHA256", "\"123a475c0440d7718ee871e61c7341f361e5f3e633764d31a140de83e3d6cc02\"")

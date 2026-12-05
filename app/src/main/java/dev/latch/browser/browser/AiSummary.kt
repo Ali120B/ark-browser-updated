@@ -102,7 +102,7 @@ object AiSummary {
             setRequestProperty("Authorization", "Bearer $key")
             setRequestProperty("User-Agent", "Latch/${dev.latch.browser.BuildConfig.VERSION_NAME}")
             if (id == "openrouter") {
-                setRequestProperty("HTTP-Referer", "https://github.com/Ali120B/ark-browser-updated")
+                setRequestProperty("HTTP-Referer", "https://github.com/Ali120B/latch-browser")
                 setRequestProperty("X-Title", "Latch")
             }
         }

@@ -56,7 +56,7 @@ import java.util.concurrent.Executors
  *  - pins      <-> bookmarks inside a dedicated "Latch Pins" folder
  *  - tabs      <-> the tabs collection (sleeping tabs are published as inactive)
  *  - passwords <-> the logins store (Vault is migrated once, then LoginStore is the source of truth)
- *  - history   <-> Places (added in a later step; Latch's history database is still the local one)
+ *  - history   stays in Latch's local history database and is not synced
  */
 object FirefoxSync {
     private const val TAG = "LatchSync"
@@ -191,8 +191,15 @@ object FirefoxSync {
     /** Called from NavigationDelegate before anything loads. Returns true when this was the OAuth redirect. */
     fun interceptAuthRedirect(uri: String): Boolean {
         if (!available) return false
-        if (!uri.startsWith(BuildConfig.FXA_REDIRECT_URI)) return false
+        val expected = runCatching { Uri.parse(BuildConfig.FXA_REDIRECT_URI) }.getOrNull() ?: return false
         val parsed = runCatching { Uri.parse(uri) }.getOrNull() ?: return false
+        if (expected.scheme?.equals("https", ignoreCase = true) != true ||
+            !parsed.scheme.equals(expected.scheme, ignoreCase = true) ||
+            !parsed.host.equals(expected.host, ignoreCase = true) ||
+            parsed.port != expected.port ||
+            parsed.encodedPath != expected.encodedPath ||
+            parsed.userInfo != null
+        ) return false
         val error = parsed.getQueryParameter("error")
         if (error != null) {
             ui { lastError = "Mozilla sign-in failed: $error" }

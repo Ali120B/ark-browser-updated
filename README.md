@@ -5,9 +5,9 @@
 # Latch
 
 **A fast, private Android browser with the Arc mobile layout, on Firefox's engine, in Material 3 Expressive.**
-No ads, no tracking, no account. Everything the web asks for actually works.
+No ads, no tracking, no account required. Everything the web asks for actually works.
 
-<a href="https://github.com/Ali120B/ark-browser-updated/releases/latest">
+<a href="https://github.com/Ali120B/latch-browser/releases/latest">
   <img src="https://img.shields.io/badge/Download-APK-white?style=for-the-badge&logo=android&logoColor=black&labelColor=white&color=black" alt="Download APK">
 </a>
 
@@ -23,7 +23,7 @@ No ads, no tracking, no account. Everything the web asks for actually works.
 
 <br>
 
-> Latch is a rebrand of [Ark](https://github.com/visiuun/ark-browser), with a different name, package and a growing set of its own features. Screenshots are coming separately.
+> Latch is a rebrand of [Ark](https://github.com/visiuun/ark-browser), with a different name, package and a growing set of its own features. See the [screenshot capture guide](docs/screenshots/README.md); the gallery will be added after the new captures are ready.
 
 ## At a glance
 
@@ -76,7 +76,7 @@ Sign in with a Mozilla account from **Settings › Sync**. Latch talks to the sa
 - Account state (tokens, scoped keys, device id) is encrypted with AES-256-GCM under an Android Keystore key.
 - Per-type toggles, **Sync now**, last-sync status, errors and sign-out are all in one screen.
 
-This build uses Mozilla's public Android test client while Latch's own OAuth client is being registered. See [docs/firefox-sync.md](docs/firefox-sync.md) for the handoff notes.
+Firefox Sync needs a Mozilla-approved OAuth client registered for Latch. Until Latch's own client ID and redirect URI are configured, Sync stays unavailable in the build. See [docs/firefox-sync.md](docs/firefox-sync.md) for the current request and setup steps.
 
 ## Browse for me
 
@@ -148,7 +148,7 @@ Downloads are no longer lost when Android kills the app.
 
 ## Updates
 
-Latch checks the [ark-browser-updated](https://github.com/Ali120B/ark-browser-updated) releases once a day. When a new version is out you get a notification (if you allow it) and an **Update available** card on the home screen and in Settings.
+Latch checks the [latch-browser](https://github.com/Ali120B/latch-browser) releases once a day. When a new version is out you get a notification (if you allow it) and an **Update available** card on the home screen and in Settings.
 
 Tap **Update now**: it reads the release's `latch-update.json`, compares both `versionCode` and `versionName`, downloads the APK built for your phone's CPU, checks its signing certificate, and hands it to Android's installer. Tabs, pins and settings stay. Turn this off under **Settings › Updates**.
 
@@ -179,8 +179,8 @@ Android 8.0 (API 26) and up. The `latch-<version>-arm64.apk` release targets **a
 ## Build
 
 ```bash
-git clone https://github.com/Ali120B/ark-browser-updated
-cd ark-browser-updated
+git clone https://github.com/Ali120B/latch-browser
+cd latch-browser
 ./gradlew assembleArm64Release
 # APK in app/build/outputs/apk/arm64/release/
 ```
