@@ -87,7 +87,7 @@ fun BoxScope.ThrowableLogo(onTap: () -> Unit) {
     val haptics = remember(view) { ToyHaptics(view) }
     val scope = rememberCoroutineScope()
     val sim = remember { arrayOfNulls<Job>(1) }
-    val radius = with(density) { 44.dp.toPx() }  // the artwork (two cards) inside the 180dp image
+    val radius = with(density) { 44.dp.toPx() }  // collision radius of the visible L mark
     val grabRadius = with(density) { 70.dp.toPx() }
     val pinRadius = with(density) { 28.dp.toPx() }
     val area = remember { floatArrayOf(0f, 0f) }
@@ -231,10 +231,10 @@ fun BoxScope.ThrowableLogo(onTap: () -> Unit) {
             }
     )
     Image(
-        painterResource(dev.latch.browser.R.drawable.ic_launcher_bg), "Latch",
+        painterResource(dev.latch.browser.R.drawable.ic_latch_mark), "Latch",
         Modifier
             .align(Alignment.Center)
-            .requiredSize(180.dp)
+            .requiredSize(88.dp)
             .graphicsLayer {
                 translationX = body.x; translationY = body.y
                 rotationZ = body.angle

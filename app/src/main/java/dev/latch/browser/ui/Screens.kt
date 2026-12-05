@@ -38,6 +38,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -249,7 +251,7 @@ fun SettingsScreen(
             item {
                 Text(
                     when (Prefs.homeMode) {
-                        1 -> "New tabs show just the Latch logo, like Arc. Tap it to search."
+                        1 -> "New tabs show the Latch L mark without its tile, like Arc. Tap it to search."
                         2 -> "New tabs open this page. Long-press + for a private search."
                         else -> "Clock, weather, pinned sites, Wikipedia and Hacker News. Customise it below."
                     },
@@ -294,7 +296,7 @@ fun SettingsScreen(
             item {
                 ToggleRow(
                     "Browse for me", Prefs.browseForMe, 1, 3,
-                    "Show the Browse for me pill above search suggestions. It reads the top results and writes one cited answer.",
+                    "Show a small Browse for me pill beside each search suggestion. It reads the top results and writes one cited answer.",
                 ) { Prefs.browseForMe = it }
             }
             item {
@@ -1042,6 +1044,7 @@ fun AiProvidersScreen(onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var custom by remember { mutableStateOf(Prefs.aiCustomEnabled) }
     var providerId by remember { mutableStateOf(Prefs.aiProvider) }
+    var providerMenu by remember { mutableStateOf(false) }
     var model by remember { mutableStateOf(Prefs.aiModel) }
     var base by remember { mutableStateOf(Prefs.aiBaseUrl) }
     var key by remember { mutableStateOf(Prefs.aiApiKey) }
@@ -1075,17 +1078,41 @@ fun AiProvidersScreen(onBack: () -> Unit) {
             } else {
                 item { SectionLabel("Provider") }
                 item {
-                    ChoiceGroup(
-                        "Where requests go",
-                        providers.map { it.name },
-                        selected,
-                        index = 0,
-                        count = 1,
-                    ) { i ->
-                        val next = providers[i]
-                        val previousDefault = AiSummary.defaultModel(providerId)
-                        if (model.isBlank() || model == previousDefault) model = next.defaultModel
-                        providerId = next.id
+                    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Surface(
+                            onClick = { providerMenu = true },
+                            shape = RoundedCornerShape(latchCorner(20.dp)),
+                            color = cs.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                Modifier.heightIn(min = 64.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Where requests go", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(providers[selected].name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                MIcon(Sym.KeyboardArrowDown, "Choose provider", tint = cs.onSurfaceVariant)
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = providerMenu,
+                            onDismissRequest = { providerMenu = false },
+                        ) {
+                            providers.forEach { next ->
+                                DropdownMenuItem(
+                                    text = { Text(next.name) },
+                                    onClick = {
+                                        val previousDefault = AiSummary.defaultModel(providerId)
+                                        if (model.isBlank() || model == previousDefault) model = next.defaultModel
+                                        providerId = next.id
+                                        providerMenu = false
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
                 item {

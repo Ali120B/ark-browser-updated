@@ -14,6 +14,7 @@ No ads, no tracking, no account. Everything the web asks for actually works.
 <br><br>
 
 <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+">
+<img src="https://img.shields.io/badge/version-2.1.0-8E3F63?style=flat-square" alt="Version 2.1.0">
 <img src="https://img.shields.io/badge/engine-GeckoView%20(Firefox)-ff7139?style=flat-square&logo=firefox&logoColor=white" alt="GeckoView">
 <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%20%2B%20credit-black?style=flat-square" alt="PolyForm Noncommercial 1.0.0 + Ark terms">
 <img src="https://img.shields.io/badge/written%20in-Kotlin%20%2B%20Compose-black?style=flat-square" alt="Kotlin + Jetpack Compose">
@@ -79,7 +80,7 @@ This build uses Mozilla's public Android test client while Latch's own OAuth cli
 
 ## Browse for me
 
-A **Browse for me** pill sits above the suggestions on the new-tab sheet. Tap it and Latch searches DuckDuckGo, quietly opens the top results, extracts their text, closes them, and asks the AI for one answer that cites its sources.
+A compact **Browse for me** pill sits on the right of each search suggestion on the new-tab sheet. Tap the pill beside a suggestion and Latch searches DuckDuckGo for that wording, quietly opens the top results, extracts their text, closes them, and asks the AI for one answer that cites its sources.
 
 The answer sheet shows progress per page, the cited answer, numbered sources, the model, **Cancel** and **Retry**. It is hidden in private tabs, only runs when you ask, and can be turned off under **Settings › Summarize**. It depends on the free Pollinations service by default, so it can hit rate limits.
 
@@ -101,7 +102,7 @@ Latch saves the app's name, start URL, scope, colours, icon and `share_target`, 
 - **Listen**: read the article aloud with Android's TextToSpeech engine. Playback uses Latch's MediaSession and foreground service, so lock-screen and notification play-pause, previous/next sentence, Bluetooth buttons and watches work. It pauses for calls and other audio, resumes afterwards, and stops when the reader closes or the tab navigates.
 - **Hide anything, for good**: Menu › More › Hide, tap a cookie banner, a newsletter box or a rail of "related" links, check the outline (Wider selects more), then Hide. It stays hidden on that site on every later visit, before the page draws. Site Settings shows what is hidden and brings it back.
 - **Reopen and duplicate**: a closed tab comes back with its back/forward history, from the Undo note, the tab switcher, Menu › More › Reopen, or the Recently closed list in History. Duplicate opens a second tab on the same page with the same history.
-- **Summarize**: a real AI summary of any article, with a one-line TL;DR, the key points with the names, numbers and dates that matter, and topics. It uses [Pollinations](https://pollinations.ai) (free, open source, no account) and only after you say yes; private tabs never use it. Prefer to keep everything local? Turn it off and Latch picks the key sentences on your device instead. Or point Summarize and Browse for me at your own provider: OpenAI, Google Gemini, Anthropic, OpenRouter or any OpenAI-compatible endpoint, with your API key saved on the phone.
+- **Summarize**: a real AI summary of any article, with a one-line TL;DR, the key points with the names, numbers and dates that matter, and topics. It uses [Pollinations](https://pollinations.ai) (free, open source, no account) and only after you say yes; private tabs never use it. Prefer to keep everything local? Turn it off and Latch picks the key sentences on your device instead. Or point Summarize and Browse for me at your own provider: choose OpenAI, Google Gemini, Anthropic, OpenRouter or any OpenAI-compatible endpoint from the provider menu, then save your model and API key on the phone.
 - **Translate**: full-page translation using Firefox's on-device translation engine. The page never leaves your phone; language models download once.
 
 ## A home worth opening
@@ -115,7 +116,7 @@ The new-tab screen is a small dashboard built only from free, open, key-less API
 
 No account, no API key, no tracking. Place names use [OpenStreetMap Nominatim](https://nominatim.org); search suggestions come from DuckDuckGo and are never sent in private tabs.
 
-Prefer Arc's empty new tab? **Settings › Home › Homepage** switches between this dashboard, **Blank** (just the Latch logo, which you can grab, throw and spin, with haptics. Once it's loose, shake your phone to rattle it around; double-tap it to pin it back) or **any page** you like.
+Prefer Arc's empty new tab? **Settings › Home › Homepage** switches between this dashboard, **Blank** (just the Latch L mark, without its launcher tile or background. Grab it, throw and spin it, with haptics. Once it's loose, shake your phone to rattle it around; double-tap it to pin it back) or **any page** you like.
 
 ## Built-in ad blocker
 
@@ -133,6 +134,7 @@ Latch is built to stay out of the way of the engine.
 - **Nothing rewritten that hasn't changed.** Each tab's state is its own small file, written off the main thread, only when that tab changes. Icons and the home screen's cards are kept on disk, so they are there on the next launch instead of being fetched again.
 - **A startup profile** ships in the APK, so Android compiles Latch's own code ahead of time instead of while the first screen is drawing.
 - **Firefox Sync starts off the main thread**, so having Sync enabled does not add a pause to startup.
+- **Motion keeps its existing feel without rebuilding whole UI sections each frame.** Animated bar colors draw directly, tab scaling stays on the graphics layer, and settings remain in a lazy list with their scroll position kept when opening and closing a settings page.
 
 ## Downloads that survive
 
@@ -187,7 +189,7 @@ Requires JDK 17 and the Android SDK (compileSdk 37). Release signing is read fro
 
 ## Credits
 
-- **Latch is based on [Ark](https://github.com/visiuun/ark-browser) by visiuun.** The original project and its layout, engine setup and much of the browser code are theirs; this fork adds Firefox Sync, Browse for me, Spaces, the Theme studio, read-aloud, resumable downloads, the add-ons manager, installable web apps and the Latch rebrand.
+- **Latch is based on [Ark](https://github.com/visiuun/ark-browser) by visiuun.** The original project and its layout, engine setup and much of the browser code are theirs; this fork adds Firefox Sync, Browse for me, custom AI providers, Spaces, the Theme studio, read-aloud, resumable downloads, the add-ons manager, installable web apps and the Latch rebrand.
 - [Mozilla GeckoView](https://mozilla.github.io/geckoview/): the Firefox web engine (MPL 2.0)
 - [Mozilla Application Services](https://github.com/mozilla/application-services): Firefox Sync, Places and logins (MPL 2.0)
 - [uBlock Origin](https://github.com/gorhill/uBlock) by Raymond Hill: bundled ad blocker (GPL 3.0)

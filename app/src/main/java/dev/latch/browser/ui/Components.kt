@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.sp
@@ -251,14 +253,24 @@ fun ConnectedTile(
     val pressed by interaction.collectIsPressedAsState()
     val motion = MaterialTheme.motionScheme
     val outer = 28.dp
-    val inner by animateDpAsState(if (pressed) 16.dp else 8.dp, motion.fastSpatialSpec(), label = "inner")
+    val inner = animateDpAsState(if (pressed) 16.dp else 8.dp, motion.fastSpatialSpec(), label = "inner")
     val first = index == 0
     val last = index == count - 1
     // Only the group's outside corners are round; in a multi-row grid the rows meet with tight corners.
-    val shape = RoundedCornerShape(
-        topStart = if (first && topRow) outer else inner, bottomStart = if (first && bottomRow) outer else inner,
-        topEnd = if (last && topRow) outer else inner, bottomEnd = if (last && bottomRow) outer else inner,
-    )
+    // Resolve the animated corner radius while drawing the shape so a press doesn't recompose the tile's text and icon.
+    val shape = remember(first, last, topRow, bottomRow, inner) {
+        object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: androidx.compose.ui.unit.Density): Outline {
+                val radius = inner.value
+                return RoundedCornerShape(
+                    topStart = if (first && topRow) outer else radius,
+                    bottomStart = if (first && bottomRow) outer else radius,
+                    topEnd = if (last && topRow) outer else radius,
+                    bottomEnd = if (last && bottomRow) outer else radius,
+                ).createOutline(size, layoutDirection, density)
+            }
+        }
+    }
     val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,

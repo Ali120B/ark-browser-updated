@@ -515,7 +515,7 @@ private fun TabCard(
         if (selected) cs.primary else Color.Transparent,
         tween(160), label = "tabBorder",
     )
-    val cardScale by animateFloatAsState(if (selected) 1f else 0.97f, tween(160), label = "tabScale")
+    val cardScale = animateFloatAsState(if (selected) 1f else 0.97f, tween(160), label = "tabScale")
     Column(
         modifier
             .offset { IntOffset(0, drag.value.roundToInt()) }
@@ -552,7 +552,8 @@ private fun TabCard(
             // Kept at 3 dp even when transparent, so gaining focus animates the colour instead of nudging layout.
             border = androidx.compose.foundation.BorderStroke(3.dp, borderColor),
             modifier = Modifier.fillMaxSize()
-                .graphicsLayer { scaleX = cardScale; scaleY = cardScale }.semantics {
+                // Apply the scale animation at the layer boundary; don't recompose the card contents each frame.
+                .graphicsLayer { scaleX = cardScale.value; scaleY = cardScale.value }.semantics {
                 contentDescription = "Open " + t.displayTitle
                 customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Close tab") { onCloseTab(); true })
             },

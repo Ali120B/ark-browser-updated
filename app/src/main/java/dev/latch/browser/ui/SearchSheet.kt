@@ -215,32 +215,9 @@ fun SearchSheetContent(
     } else {
         Spacer(Modifier.height(10.dp))
         val openTabs = Browser.tabs.filter { (it.title.contains(q, true) || it.url.contains(q, true)) && it.id != Browser.currentId && it.private == private }.take(3)
-        // Arc-style pill above the suggestions, on the right. Same rules as before: questions only, never
-        // in private mode, and never for an address.
-        if (!private && Prefs.browseForMe && q.isNotBlank() && !Search.isUrlLike(q)) {
-            Surface(
-                onClick = { BrowseForMe.start(q); onDone() },
-                shape = CircleShape,
-                color = cs.tertiaryContainer,
-                contentColor = cs.onTertiaryContainer,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MIcon(Sym.Bolt, null, Modifier.size(18.dp), tint = cs.onTertiaryContainer)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "Browse for me",
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    MIcon(Sym.ArrowForward, null, Modifier.size(18.dp), tint = cs.onTertiaryContainer)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
+        // Each suggested search gets its own compact Browse for me action, like Arc. Keep the same
+        // privacy and URL rules as the original action above the list.
+        val canBrowse = !private && Prefs.browseForMe && q.isNotBlank() && !Search.isUrlLike(q)
         LazyColumn(Modifier.heightIn(max = 380.dp)) {
             if (completing) item {
                 SuggestionRow(Sym.Public, Search.resolve(value.text), "Go to site", onClick = { go(value.text) })
@@ -254,10 +231,21 @@ fun SearchSheetContent(
                 SuggestionRow(Sym.History, h.title.ifBlank { h.url }, h.url, onClick = { go(h.url) })
             }
             items(remote, key = { "s$it" }) { s ->
-                SuggestionRow(Sym.Search, s, null, onClick = { go(s) }, onFill = { completing = false; value = TextFieldValue("$s ", TextRange(s.length + 1)) })
+                SuggestionRow(
+                    Sym.Search, s, null,
+                    onClick = { go(s) },
+                    onFill = { completing = false; value = TextFieldValue("$s ", TextRange(s.length + 1)) },
+                    browseQuery = s.takeIf { canBrowse && !Search.isUrlLike(it) },
+                    onBrowse = { query -> BrowseForMe.start(query); onDone() },
+                )
             }
             if (remote.isEmpty() && !Search.isUrlLike(q)) item {
-                SuggestionRow(Sym.Search, q, "Search with ${Search.engine.name}", onClick = { go(q) })
+                SuggestionRow(
+                    Sym.Search, q, "Search with ${Search.engine.name}",
+                    onClick = { go(q) },
+                    browseQuery = q.takeIf { canBrowse },
+                    onBrowse = { query -> BrowseForMe.start(query); onDone() },
+                )
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -265,7 +253,15 @@ fun SearchSheetContent(
 }
 
 @Composable
-private fun SuggestionRow(icon: String, title: String, subtitle: String?, onClick: () -> Unit, onFill: (() -> Unit)? = null) {
+private fun SuggestionRow(
+    icon: String,
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+    onFill: (() -> Unit)? = null,
+    browseQuery: String? = null,
+    onBrowse: ((String) -> Unit)? = null,
+) {
     val cs = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clip24().clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
@@ -279,7 +275,21 @@ private fun SuggestionRow(icon: String, title: String, subtitle: String?, onClic
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (onFill != null) IconButton(onClick = onFill) { MIcon(Sym.NorthWest, "Fill", tint = cs.onSurfaceVariant) }
+        if (browseQuery != null && onBrowse != null) {
+            Surface(
+                onClick = { onBrowse(browseQuery) },
+                shape = CircleShape,
+                color = cs.tertiaryContainer,
+                contentColor = cs.onTertiaryContainer,
+            ) {
+                Text(
+                    "Browse for me",
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        } else if (onFill != null) IconButton(onClick = onFill) { MIcon(Sym.NorthWest, "Fill", tint = cs.onSurfaceVariant) }
         else MIcon(Sym.ArrowForward, null, Modifier.padding(end = 10.dp).size(20.dp), tint = cs.onSurfaceVariant)
     }
 }

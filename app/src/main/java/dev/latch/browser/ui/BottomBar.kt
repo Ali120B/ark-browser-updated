@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Constraints
@@ -77,11 +78,13 @@ fun BottomBar(
     // Below 100% the bar shows the accent tint through it (the page sits behind a solid window here,
     // so blending toward the accent is what makes the slider visible and useful).
     val target = solid.copy(alpha = Prefs.barOpacity.coerceIn(0.45f, 1f)).compositeOver(cs.primaryContainer)
-    val bg by animateColorAsState(target, label = "bar")
+    val bg = animateColorAsState(target, label = "bar")
     Column(
         Modifier
             .fillMaxWidth()
-            .background(bg)
+            // The bar's tint animates independently; keep each frame in the draw phase instead of
+            // recomposing its buttons and progress indicator for every intermediate color.
+            .drawBehind { drawRect(bg.value) }
             .pointerInput(Unit) {
                 var dx = 0f; var dy = 0f
                 detectDragGestures(
