@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +37,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,7 +68,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -81,6 +85,7 @@ import dev.vis.ark.browser.Browser
 import dev.vis.ark.data.Prefs
 import dev.vis.ark.data.Space
 import dev.vis.ark.browser.Tab
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
@@ -422,54 +427,55 @@ private fun SpaceDialog(editing: Space?, onDismiss: () -> Unit, onSave: (String,
             }
         },
     )
-    if (picking) EmojiPickerDialog(onDismiss = { picking = false }) { e -> emoji = e; picking = false }
+    if (picking) EmojiPickerDialog(emoji, onDismiss = { picking = false }) { e -> emoji = e; picking = false }
 }
 
-private val SpaceEmojis: List<List<String>> = listOf(
-    "😀 😃 😄 😁 😆 😅 😂 🙂 😉 😊 😇 🥰 😍 🤩 😘 😎 🤓 🥳 😏 😒 🙄 😬 😴 🤔 🤗 🤭 😷 🤒 🥵 🥶 😵 🤯",
-    "👋 🤚 ✋ 👌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ 👍 👎 ✊ 👊 👏 🙌 👐 🤝 🙏 💪 🧠 👀",
-    "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🦆 🦅 🦉 🦄 🐝 🐛 🦋 🐌 🐞 🐢 🐍 🐙 🦀 🐬 🐳 🦈 🌵 🌲 🌳 🌴 🌱 🌿 🍀 🌷 🌹 🌺 🌸 🌼 🌻",
-    "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🥑 🥦 🥕 🌽 🍞 🧀 🥚 🍳 🥓 🍔 🍟 🍕 🌮 🍝 🍜 🍲 🍣 🍱 🍙 🍚 🍧 🍨 🍦 🍰 🎂 🍭 🍫 🍿 🍩 🍪 ☕ 🍵 🧋",
-    "⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🏒 🏑 🥅 ⛳ 🏹 🎣 🥊 🥋 🛹 🛼 🎿 🏂 🏋️ 🤸 ⛹️ 🏌️ 🏇 🧘 🏄 🏊 🚴",
-    "🚗 🚕 🚙 🚌 🚎 🚓 🚑 🚒 🚐 🚚 🛴 🚲 🛵 🏍️ 🚂 🚄 🚈 🚉 ✈️ 🛫 🛬 🚀 🛸 🚁 ⛵ 🚤 🛳️ 🚢",
-    "⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 🕹️ 💾 💿 📷 📸 📹 🎥 📞 📺 📻 🎧 🎤 🎼 🎹 🥁 🎸 🎻 🎨 🖌️ ✏️ 📝 📖 📚 📕 🔖 📌 📎 ✂️ 🗑️ 🔒 🔓 🔑 🛠️ 🔧 🔨 ⚙️ 🧲 💣 🔪 🛡️ 💎 💰 💳 🧸 🎁 🎈 🎀 🪄",
-    "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 💕 💞 💓 💗 💖 ☮️ ✝️ ☪️ ☸️ ✡️ ☯️ ⚛️ ⚠️ ✅ ❌ ❓ ❗ 💯 🔥 ⭐ 🌟 ✨ ⚡ 🌈 ☀️ 🌙",
-    "🏁 🚩 🎌 🏳️ 🏳️‍🌈 🏴‍☠️",
-).map { it.split(' ').filter(String::isNotBlank) }
-
+/**
+ * The phone's own emoji keyboard, not a hand-built grid: a focused text field opens the keyboard, and
+ * its emoji key opens the picker the user already knows.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun EmojiPickerDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    var typed by remember { mutableStateOf("") }
+private fun EmojiPickerDialog(initial: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var typed by remember { mutableStateOf(initial) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        delay(160)
+        runCatching { focus.requestFocus() }
+        keyboard?.show()
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Space icon") },
         text = {
-            Column {
-                OutlinedTextField(
-                    value = typed, onValueChange = { typed = it.take(6) },
-                    label = { Text("Type an emoji") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(8),
-                    modifier = Modifier.heightIn(max = 300.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    items(SpaceEmojis.flatten()) { e ->
-                        Box(
-                            Modifier.size(38.dp).clip(CircleShape).clickable { onPick(e) },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(e, style = MaterialTheme.typography.titleMedium) }
-                    }
+                    Text(if (typed.isBlank()) "🙂" else typed, style = MaterialTheme.typography.displaySmall)
                 }
+                Spacer(Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it.take(32) },
+                    label = { Text("Emoji") },
+                    placeholder = { Text("Tap the emoji key on your keyboard") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (typed.isNotBlank()) onPick(typed.trim()) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Use the emoji key on your keyboard, or type/paste one.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (typed.isNotBlank()) onPick(typed.trim()) else onDismiss() }) {
-                Text(if (typed.isBlank()) "Close" else "Use")
-            }
+            TextButton(enabled = typed.isNotBlank(), onClick = { onPick(typed.trim()) }) { Text("Use") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

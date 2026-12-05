@@ -218,21 +218,25 @@ fun SearchSheetContent(
         // Arc-style pill above the suggestions, on the right. Same rules as before: questions only, never
         // in private mode, and never for an address.
         if (!private && q.isNotBlank() && !Search.isUrlLike(q)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Surface(
-                    onClick = { BrowseForMe.start(q); onDone() },
-                    shape = CircleShape,
-                    color = cs.tertiaryContainer,
-                    contentColor = cs.onTertiaryContainer,
+            Surface(
+                onClick = { BrowseForMe.start(q); onDone() },
+                shape = CircleShape,
+                color = cs.tertiaryContainer,
+                contentColor = cs.onTertiaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        Modifier.padding(start = 16.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        MIcon(Sym.Bolt, null, Modifier.size(18.dp), tint = cs.onTertiaryContainer)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Browse for me", style = MaterialTheme.typography.labelLarge)
-                    }
+                    MIcon(Sym.Bolt, null, Modifier.size(18.dp), tint = cs.onTertiaryContainer)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Browse for me",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MIcon(Sym.ArrowForward, null, Modifier.size(18.dp), tint = cs.onTertiaryContainer)
                 }
             }
             Spacer(Modifier.height(8.dp))
