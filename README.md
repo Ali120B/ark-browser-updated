@@ -1,13 +1,11 @@
 <div align="center">
 
-<img src="docs/icon.svg" width="112" alt="Ark icon" />
-
-# Ark
+# Latch
 
 **A fast, private Android browser with the Arc mobile layout, on Firefox's engine, in Material 3 Expressive.**
 No ads, no tracking, no account. Everything the web asks for actually works.
 
-<a href="https://github.com/visiuun/ark-browser/releases/latest/download/Ark.apk">
+<a href="https://github.com/Ali120B/ark-browser-updated/releases/latest">
   <img src="https://img.shields.io/badge/Download-APK-white?style=for-the-badge&logo=android&logoColor=black&labelColor=white&color=black" alt="Download APK">
 </a>
 
@@ -22,7 +20,7 @@ No ads, no tracking, no account. Everything the web asks for actually works.
 
 <br>
 
-<img src="docs/screenshots/hero.png" alt="Ark: home, hanabot.xyz, the Arc-style menu, settings with OLED black, and the card tab switcher" width="100%" />
+> Latch is a rebrand of [Ark](https://github.com/visiuun/ark-browser), with a different name, package and a growing set of its own features. Screenshots and the new launcher icon are coming separately.
 
 ## At a glance
 
@@ -31,63 +29,78 @@ Problem    Arc Search on Android has the nicest layout of any mobile browser, an
            It supports almost nothing: no location, no file uploads, no extensions, no downloads
            worth the name. The one browser that feels right doesn't actually work.
 
-Ark        The same layout, rebuilt on Mozilla's GeckoView, the real Firefox engine. The menu,
+Latch      The same layout, rebuilt on Mozilla's GeckoView, the real Firefox engine. The menu,
            the tab bar and the new-tab sheet match Arc's shape and gestures, but location, camera,
-           microphone, downloads, notifications, file pickers, PWAs and Firefox add-ons all work.
-           Material 3 Expressive throughout, with a true-black OLED mode.
+           microphone, downloads, notifications, file pickers, installable web apps and Firefox
+           add-ons all work. Material 3 Expressive throughout, with a true-black OLED mode.
 
-Setup      Install Ark.apk and open it. Optionally set it as your default browser from Settings.
+Setup      Install the APK and open it. Optionally set it as your default browser from Settings.
            That's it: no account, no setup, no Google Play Services.
 ```
 
 ## The layout
 
-The chrome is deliberately identical to Arc Search: a three-button bottom bar (tabs · new tab · menu), the same rounded menu sheet that slides up with a URL pill and a row of big action tiles, and the same full-screen new-tab search with pinned sites. The difference is underneath: it's a full browser.
+The chrome follows Arc Search: a three-button bottom bar (tabs · new tab · menu), the same rounded menu sheet that slides up with a URL pill and a row of big action tiles, and the same full-screen new-tab search with pinned sites. The difference is underneath: it's a full browser.
 
 - **Bottom bar**: tap for tabs, new tab and the menu. Swipe up for the menu, swipe left/right to flick between tabs, long-press for a private tab. Optionally slides out of the way while you scroll down a page and comes back when you scroll up (Settings › Appearance).
-- **Menu sheet**: Summarize · Pin · Find · Share across the top, then Translate, Zoom, Desktop Site and Site Settings. Scroll down (or tap **More**) for History, Downloads, Add-ons, Settings, Private, Home screen, PDF, Print, Reader, Hide, Duplicate and Reopen. Hold the reload button to reload without the cache; hold the link button to copy the address without its tracking tags.
+- **Menu sheet**: Summarize · Pin · Find · Share across the top, then Translate, Zoom, Desktop Site and Site Settings. Scroll down (or tap **More**) for History, Downloads, Add-ons, Settings, Private, Install app, PDF, Print, Reader, Hide, Duplicate and Reopen. Hold the reload button to reload without the cache; hold the link button to copy the address without its tracking tags.
 - **Tab switcher**: a swipeable card deck with page previews, plus a grid view, a search across open tabs, a button that reopens the tab you just closed, and a separate private space.
-- **One field**: type an address or a few words. Ark finishes addresses from your own history as you type, and offers open tabs, history and suggestions underneath.
+- **One field**: type an address or a few words. Latch finishes addresses from your own history as you type, and offers open tabs, history and suggestions underneath.
 
 ## Everything works
 
-Because Ark runs on GeckoView, the things Arc can't do are just... there:
+Because Latch runs on GeckoView, the things a layout-only browser can't do are just... there:
 
 | | |
 |---|---|
 | **Location** | Real GPS and network location, with a proper Android permission prompt |
 | **Camera & mic** | `getUserMedia` for calls, QR scanners and voice |
-| **Downloads** | Progress notifications, saved to your Downloads folder, with a manager |
+| **Downloads** | Progress notifications, saved to your Downloads folder, with a manager that survives a restart |
 | **File uploads** | File picker and direct camera capture for `<input type=file>` |
-| **Firefox add-ons** | Install any extension from addons.mozilla.org: uBlock, Dark Reader, Bitwarden… |
+| **Firefox add-ons** | Search addons.mozilla.org inside Latch, see an add-on's permissions before installing, update it in place, and choose whether it runs in private tabs |
+| **Installable web apps** | Install any site with a web app manifest as a standalone app with its own icon, splash screen and back stack |
 | **Notifications** | Web push and the Web Notifications API as real Android notifications |
-| **PWAs** | Add any site to your home screen as a standalone shortcut |
 | **The rest** | WebAuthn/passkeys, autofill, fullscreen video, picture-in-picture, print, share |
 
-## Built-in ad blocker
+## Firefox Sync
 
-[uBlock Origin](https://github.com/gorhill/uBlock) ships inside the app and turns itself on the first time you launch. It blocks ads, trackers, malware domains and annoyances out of the box, works in private tabs, and keeps its filter lists up to date. Turn it off or open its dashboard from **Settings › Ad blocker**.
+Sign in with a Mozilla account from **Settings › Sync**. Latch talks to the same Firefox Sync servers as Firefox and Zen, using Mozilla's own Application Services libraries.
 
-## Fast and light
+- **Open tabs** sync both ways and appear under Tabs from your other devices.
+- **Pins** map to a dedicated **Latch Pins** bookmark folder under mobile, merged in both directions. Spaces and their pins are never uploaded.
+- **Passwords** sync through the Application Services `LoginStore`, with a one-time migration from Latch's local vault.
+- **History is never synced.** Latch keeps its history database on the phone.
+- Account state (tokens, scoped keys, device id) is encrypted with AES-256-GCM under an Android Keystore key.
+- Per-type toggles, **Sync now**, last-sync status, errors and sign-out are all in one screen.
 
-Ark is built to stay out of the way of the engine.
+This build uses Mozilla's public Android test client while Latch's own OAuth client is being registered. See [docs/firefox-sync.md](docs/firefox-sync.md) for the handoff notes.
 
-- **Tabs that cost nothing until you open them.** A restored tab is a title and an address. Its page is created when you switch to it.
-- **Sleeping tabs.** A tab you haven't looked at for a while (30 minutes by default, your choice in Settings › Tabs & speed) goes to sleep: its page is closed, its history, scroll position and form text are kept, and it comes back when you open it. Tabs playing audio or video, on a call, private tabs, and sites you mark **Keep awake** in Site Settings never sleep. When the phone runs short of memory, everything that can sleep does, which keeps Android from killing Ark instead.
-- **Quiet in the background.** When Ark leaves the screen, the page in front stops drawing and running timers unless it is playing something.
-- **Connections opened ahead.** While you type, Ark opens the connection to your search engine, and to a site whose address it recognises, so the page starts loading the moment you press Go. Never in private tabs, and you can turn it off.
-- **Nothing rewritten that hasn't changed.** Each tab's state is its own small file, written off the main thread, only when that tab changes. Icons and the home screen's cards are kept on disk, so they are there on the next launch instead of being fetched again.
-- **A startup profile** ships in the APK, so Android compiles Ark's own code ahead of time instead of while the first screen is drawing.
-- Optionally **close tabs you haven't used** for a day, a week or a month. They go to Recently closed, not into thin air.
+## Browse for me
+
+A **Browse for me** pill sits above the suggestions on the new-tab sheet. Tap it and Latch searches DuckDuckGo, quietly opens the top results, extracts their text, closes them, and asks the AI for one answer that cites its sources.
+
+The answer sheet shows progress per page, the cited answer, numbered sources, the model, and **Retry** on failure. It is hidden in private tabs, only runs when you ask, and depends on the free Pollinations service, so it can hit rate limits.
+
+## Spaces
+
+Up to five local, named, coloured tab groups, each with an optional emoji icon picked with your phone's own emoji keyboard.
+
+The row floats centred above the new-tab pill, the plus disappears at five, and **All** shows every space. Every tab card shows its space badge; each space has its own pins. Spaces are device-local: never synced, never in the widget, never in private mode.
+
+## Installable web apps
+
+When a page has a web app manifest with a name and a start URL, the menu offers **Install app** instead of the plain home-screen shortcut.
+
+Latch saves the app's name, start URL, scope, colours, icon and `share_target`, pins a shortcut on the launcher, and opens it in a standalone window: the site's own theme and splash, its own back/forward history, downloads and notifications, and an **Open in Latch** button when you want the full browser. Web apps that declare a share target appear in Android's share sheet.
 
 ## Reader tools
 
-- **Reading mode**: the article alone, in Ark's own colours, with the text size you like. Menu › More › Reader; Back or the × leaves it.
+- **Reading mode**: the article alone, in Latch's own colours, with the text size you like. Menu › More › Reader; Back or the × leaves it.
+- **Listen**: read the article aloud with Android's TextToSpeech engine. Playback uses Latch's MediaSession and foreground service, so lock-screen and notification play-pause, previous/next sentence, Bluetooth buttons and watches work. It pauses for calls and other audio, resumes afterwards, and stops when the reader closes or the tab navigates.
 - **Hide anything, for good**: Menu › More › Hide, tap a cookie banner, a newsletter box or a rail of "related" links, check the outline (Wider selects more), then Hide. It stays hidden on that site on every later visit, before the page draws. Site Settings shows what is hidden and brings it back.
 - **Reopen and duplicate**: a closed tab comes back with its back/forward history, from the Undo note, the tab switcher, Menu › More › Reopen, or the Recently closed list in History. Duplicate opens a second tab on the same page with the same history.
-- **Summarize**: a real AI summary of any article, with a one-line TL;DR, the key points with the names, numbers and dates that matter, and topics. It uses [Pollinations](https://pollinations.ai) (free, open source, no account) and only after you say yes; private tabs never use it. Prefer to keep everything local? Turn it off and Ark picks the key sentences on your device instead.
+- **Summarize**: a real AI summary of any article, with a one-line TL;DR, the key points with the names, numbers and dates that matter, and topics. It uses [Pollinations](https://pollinations.ai) (free, open source, no account) and only after you say yes; private tabs never use it. Prefer to keep everything local? Turn it off and Latch picks the key sentences on your device instead.
 - **Translate**: full-page translation using Firefox's on-device translation engine. The page never leaves your phone; language models download once.
-- **Find in page**, per-site **zoom** that's remembered, and a clean **Reader-style** error page.
 
 ## A home worth opening
 
@@ -100,60 +113,93 @@ The new-tab screen is a small dashboard built only from free, open, key-less API
 
 No account, no API key, no tracking. Place names use [OpenStreetMap Nominatim](https://nominatim.org); search suggestions come from DuckDuckGo and are never sent in private tabs.
 
-Prefer Arc's empty new tab? **Settings › Home › Homepage** switches between this dashboard, **Blank** (just the Ark logo, which you can grab, throw and spin, with haptics, like Arc's. Once it's loose, shake your phone to rattle it around; double-tap it to pin it back) or **any page** you like.
+Prefer Arc's empty new tab? **Settings › Home › Homepage** switches between this dashboard, **Blank** (just the Latch logo, which you can grab, throw and spin, with haptics. Once it's loose, shake your phone to rattle it around; double-tap it to pin it back) or **any page** you like.
 
-## Material 3 Expressive
+## Built-in ad blocker
 
-The whole UI is built on Google's Material 3 Expressive: connected button groups, spring motion, expressive shapes, wavy progress. It follows your wallpaper colours (Material You) on Android 12+, with light, dark, system and a dedicated **OLED true-black** theme.
+[uBlock Origin](https://github.com/gorhill/uBlock) ships inside the app and turns itself on the first time you launch. It blocks ads, trackers, malware domains and annoyances out of the box, works in private tabs, and keeps its filter lists up to date. Turn it off or open its dashboard from **Settings › Ad blocker**.
+
+## Fast and light
+
+Latch is built to stay out of the way of the engine.
+
+- **Tabs that cost nothing until you open them.** A restored tab is a title and an address. Its page is created when you switch to it.
+- **Sleeping tabs.** A tab you haven't looked at for a while (30 minutes by default, your choice in Settings › Tabs & speed) goes to sleep: its page is closed, its history, scroll position and form text are kept, and it comes back when you open it. Tabs playing audio or video, on a call, private tabs, and sites you mark **Keep awake** in Site Settings never sleep. When the phone runs short of memory, everything that can sleep does.
+- **Quiet in the background.** When Latch leaves the screen, the page in front stops drawing and running timers unless it is playing something.
+- **Connections opened ahead.** While you type, Latch opens the connection to your search engine, and to a site whose address it recognises, so the page starts loading the moment you press Go. Never in private tabs, and you can turn it off.
+- **HTTP/3 and 0-RTT** are enabled for sites that support them.
+- **Nothing rewritten that hasn't changed.** Each tab's state is its own small file, written off the main thread, only when that tab changes. Icons and the home screen's cards are kept on disk, so they are there on the next launch instead of being fetched again.
+- **A startup profile** ships in the APK, so Android compiles Latch's own code ahead of time instead of while the first screen is drawing.
+- **Firefox Sync starts off the main thread**, so having Sync enabled does not add a pause to startup.
+
+## Downloads that survive
+
+Downloads are no longer lost when Android kills the app.
+
+- In-progress, paused and failed downloads are persisted. Interrupted rows come back as paused after a restart.
+- **Resume** continues from the bytes already on disk with an HTTP `Range` request. If the server ignores `Range`, the file is restarted cleanly.
+- **Failed** rows persist too. **Retry** continues the partial file; **Remove** deletes it and its pending MediaStore row.
+- Files that had already finished writing before the process died are published as completed downloads instead of being fetched again.
+- Private downloads stay memory-only and never appear after a restart.
 
 ## Updates
 
-Ark checks GitHub releases once a day. When a new version is out you get a notification (if you allow it) and an **Update available** card on the home screen and in Settings. Tap **Update now**: it downloads the APK built for your phone's CPU and hands it to Android's installer, and your tabs, pins and settings stay. Turn this off under **Settings › Updates**.
+Latch checks the [ark-browser-updated](https://github.com/Ali120B/ark-browser-updated) releases once a day. When a new version is out you get a notification (if you allow it) and an **Update available** card on the home screen and in Settings.
+
+Tap **Update now**: it reads the release's `latch-update.json`, compares both `versionCode` and `versionName`, downloads the APK built for your phone's CPU, checks its signing certificate, and hands it to Android's installer. Tabs, pins and settings stay. Turn this off under **Settings › Updates**.
+
+## Theme studio
+
+- Accent from eight presets plus a custom HSV colour, with on-colours chosen by luminance so text stays readable.
+- Corner roundness (40–160%) scales cards, sheets, settings rows and tab cards.
+- Bar opacity tints the bottom bar. Reset restores the defaults.
 
 ## Forget everything, lock everything
 
-- **Forget everything when closed** (Settings › Forget & lock): like DuckDuckGo, every start is a blank slate. Close Ark and it erases your tabs, history, cookies, site data, caches and permissions, so it's private browsing all the time. Ark warns you before turning it on and lets you keep the sites you're signed in to.
-- **Fireproofing**: right after you sign in to a site, Ark asks whether to fireproof it: **Fireproof**, **Not now** or **Don't ask again**. Fireproofed sites keep their cookies and stay signed in; everything else goes. Manage them in Settings or from a site's info sheet.
-- **App lock**: open Ark with your fingerprint, face or screen lock. Ark locks when you leave it, and on Android 13+ its preview in Recents is hidden.
+- **Forget everything when closed** (Settings › Forget & lock): every start is a blank slate. Close Latch and it erases your tabs, history, cookies, site data, caches and permissions, so it's private browsing all the time. Latch warns you before turning it on and lets you keep the sites you're signed in to.
+- **Fireproofing**: right after you sign in to a site, Latch asks whether to fireproof it: **Fireproof**, **Not now** or **Don't ask again**. Fireproofed sites keep their cookies and stay signed in; everything else goes. Manage them in Settings or from a site's info sheet.
+- **App lock**: open Latch with your fingerprint, face or screen lock. Latch locks when you leave it, and on Android 13+ its preview in Recents is hidden.
 
 ## Privacy
 
 - No analytics, no telemetry, no account, no Google Play Services.
-- Once a day Ark asks GitHub whether a newer release exists (it sends only the app version). You can turn this off.
+- Once a day Latch asks GitHub whether a newer release exists (it sends only the app version). You can turn this off.
 - Enhanced Tracking Protection, HTTPS-only mode, Global Privacy Control and optional encrypted DNS (DNS over HTTPS: Cloudflare, Quad9, Mullvad, AdGuard, NextDNS or any resolver URL you enter) are all built in.
 - Private tabs keep no history, cookies or cache.
-- Websites see Firefox's normal user agent with `Ark/<version>` added at the end (like Edge adds `Edg/`). Turn it off in **Settings › Advanced** if a site misbehaves.
+- Websites see Firefox's normal user agent with `Latch/<version>` added at the end (like Edge adds `Edg/`). Turn it off in **Settings › Advanced** if a site misbehaves.
 
 ## Compatibility
 
-Android 8.0 (API 26) and up. The `Ark.apk` release targets **arm64** (every modern phone); an **x86_64** build is provided for emulators.
+Android 8.0 (API 26) and up. The `latch-<version>-arm64.apk` release targets **arm64** (every modern phone); an **x86_64** build is provided for emulators.
 
 ## Build
 
 ```bash
-git clone https://github.com/visiuun/ark-browser
-cd ark-browser
+git clone https://github.com/Ali120B/ark-browser-updated
+cd ark-browser-updated
 ./gradlew assembleArm64Release
 # APK in app/build/outputs/apk/arm64/release/
 ```
 
-Requires JDK 17 and the Android SDK (compileSdk 37). A shared signing key is included so release builds install over each other.
+Requires JDK 17 and the Android SDK (compileSdk 37). Release signing is read from `~/.ark-signing/signing.properties` (or the file named by `ARK_SIGNING`); without it, release builds are unsigned and debug builds use the normal Android debug key.
 
 ## Credits
 
+- **Latch is based on [Ark](https://github.com/visiuun/ark-browser) by visiuun.** The original project and its layout, engine setup and much of the browser code are theirs; this fork adds Firefox Sync, Browse for me, Spaces, the Theme studio, read-aloud, resumable downloads, the add-ons manager, installable web apps and the Latch rebrand.
 - [Mozilla GeckoView](https://mozilla.github.io/geckoview/): the Firefox web engine (MPL 2.0)
+- [Mozilla Application Services](https://github.com/mozilla/application-services): Firefox Sync, Places and logins (MPL 2.0)
 - [uBlock Origin](https://github.com/gorhill/uBlock) by Raymond Hill: bundled ad blocker (GPL 3.0)
 - [Material Symbols](https://fonts.google.com/icons): icons (Apache 2.0)
-- Data: Open-Meteo, OpenStreetMap, Wikipedia, Hacker News
+- Data: Open-Meteo, OpenStreetMap, Wikipedia, Hacker News, DuckDuckGo, addons.mozilla.org
 
 ## License
 
-Ark is **free for noncommercial use, and credit is mandatory**: [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0) plus the Ark Additional Terms, both in [LICENSE](LICENSE).
+Latch is a fork of Ark and keeps the same terms. It is **free for noncommercial use, and credit is mandatory**: [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0) plus the Ark Additional Terms, both in [LICENSE](LICENSE).
 
-- **You can** use Ark as your browser (at home or at work), read and modify the code, share it for free, and fork it under your own name. Schools, charities, research and reviews are all fine.
-- **You must** credit "Based on Ark by visiuun" with a link to this repo, both inside your app and wherever you offer it, and keep the license with every copy.
+- **You can** use Latch as your browser (at home or at work), read and modify the code, share it for free, and fork it under your own name. Schools, charities, research and reviews are all fine.
+- **You must** credit "Based on Ark by visiuun" with a link to the original repo, both inside your app and wherever you offer it, and keep the license with every copy.
 - **You can't**, without written permission: sell it, add ads or paid placements, monetize user data, ship it in a for-profit product, or pass a fork off as Ark.
 
-Releases before 1.5.0 were published under CC BY-NC 4.0. Bundled components (GeckoView, uBlock Origin, Material Symbols) keep their own licenses, listed in [LICENSE](LICENSE).
+Bundled components (GeckoView, uBlock Origin, Material Symbols) keep their own licenses, listed in [LICENSE](LICENSE).
 
 Not affiliated with The Browser Company or Arc. "Arc" is referenced only to describe the layout this app reproduces.

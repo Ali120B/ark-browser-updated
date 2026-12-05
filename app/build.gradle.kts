@@ -32,23 +32,26 @@ fun localString(name: String): String =
     (project.findProperty(name) ?: localProps.getProperty(name) ?: "").toString()
 
 android {
-    namespace = "dev.vis.ark"
+    namespace = "dev.latch.browser"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "dev.vis.ark"
+        applicationId = "dev.latch.browser"
         minSdk = 26
         targetSdk = 36
-        versionCode = 28
-        versionName = "1.8.0"
-        buildConfigField("String", "UPDATE_REPO", "\"visiuun/ark-browser\"")
+        versionCode = 29
+        versionName = "1.9.0"
+        buildConfigField("String", "UPDATE_REPO", "\"Ali120B/ark-browser-updated\"")
+        // SHA-256 of the release signing certificate (CN=Latch Fork). The updater refuses any APK signed
+        // by a different key, even if the download URL came from the right repository.
+        buildConfigField("String", "UPDATE_CERT_SHA256", "\"123a475c0440d7718ee871e61c7341f361e5f3e633764d31a140de83e3d6cc02\"")
         buildConfigField("String", "FXA_CLIENT_ID", "\"${localString("fxa.clientId")}\"")
         buildConfigField("String", "FXA_REDIRECT_URI", "\"${localString("fxa.redirectUri")}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // -ParkIdSuffix=.base installs a second copy next to the normal one (side-by-side benchmarking).
-        providers.gradleProperty("arkIdSuffix").orNull?.let { applicationIdSuffix = it }
+        // -PlatchIdSuffix=.base installs a second copy next to the normal one (side-by-side benchmarking).
+        (providers.gradleProperty("latchIdSuffix").orNull ?: providers.gradleProperty("arkIdSuffix").orNull)?.let { applicationIdSuffix = it }
     }
 
     flavorDimensions += "abi"
@@ -64,7 +67,7 @@ android {
     }
 
     signingConfigs {
-        if (hasSigning) create("ark") {
+        if (hasSigning) create("latch") {
             storeFile = file(signing.getProperty("new.store"))
             storePassword = signing.getProperty("new.pass")
             keyAlias = signing.getProperty("new.alias")
@@ -77,10 +80,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (hasSigning) signingConfigs.getByName("ark") else null
+            signingConfig = if (hasSigning) signingConfigs.getByName("latch") else null
         }
         debug {
-            if (hasSigning) signingConfig = signingConfigs.getByName("ark")
+            if (hasSigning) signingConfig = signingConfigs.getByName("latch")
         }
     }
 
@@ -99,7 +102,7 @@ android {
         resources { excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/*.version", "/META-INF/*.kotlin_module") }
     }
 
-    // Ark's own strings are English-only. AndroidX and Application Services ship dozens of translations
+    // Latch's own strings are English-only. AndroidX and Application Services ship dozens of translations
     // that are never shown; dropping them takes a few megabytes out of the APK without touching the UI.
     androidResources {
         localeFilters += listOf("en")

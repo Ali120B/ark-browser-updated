@@ -1,0 +1,287 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
+
+package dev.latch.browser.ui
+
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.Build
+import android.view.textclassifier.TextClassifier
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.latch.browser.MainActivity
+import dev.latch.browser.browser.BrowseForMe
+import dev.latch.browser.browser.Browser
+import dev.latch.browser.browser.Search
+import dev.latch.browser.data.HistoryEntry
+import dev.latch.browser.data.HistoryStore
+import dev.latch.browser.data.Prefs
+import dev.latch.browser.net.Net
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun SearchSheetContent(
+    activity: MainActivity,
+    prefill: String,
+    startPrivate: Boolean,
+    newTab: Boolean,
+    onDone: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    var value by remember { mutableStateOf(TextFieldValue(prefill, TextRange(0, prefill.length))) }
+    var private by remember { mutableStateOf(startPrivate) }
+    val focus = remember { FocusRequester() }
+    var remote by remember { mutableStateOf(listOf<String>()) }
+    var local by remember { mutableStateOf(listOf<HistoryEntry>()) }
+    var clip by remember { mutableStateOf<String?>(null) }
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    // The tail of the field is a completion Latch added (selected, so the next key replaces it), not typed text.
+    var completing by remember { mutableStateOf(false) }
+    val typed = if (completing) value.text.substring(0, value.selection.min.coerceIn(0, value.text.length)) else value.text
+    val q = typed.trim()
+    val pinHosts = remember { Prefs.pins.mapNotNull { runCatching { android.net.Uri.parse(it.url).host?.removePrefix("www.") }.getOrNull() } }
+
+    suspend fun readClip(): String? = runCatching { clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.toString() }.getOrNull()
+        ?.trim()?.takeIf { it.length < 2000 && Search.isUrlLike(it) }
+
+    LaunchedEffect(Unit) {
+        HistoryStore.warmSites()
+        delay(60); runCatching { focus.requestFocus() }
+        // Android 12+ shows "Latch pasted from your clipboard" whenever the clipboard is read, so only look at
+        // the clip's description (Android's own "this is a link" classification) and read the text on tap.
+        clip = if (Build.VERSION.SDK_INT >= 31) {
+            val d = runCatching { activity.getSystemService(ClipboardManager::class.java)?.primaryClipDescription }.getOrNull()
+            val isLink = d != null && d.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) &&
+                d.classificationStatus == ClipDescription.CLASSIFICATION_COMPLETE &&
+                runCatching { d.getConfidenceScore(TextClassifier.TYPE_URL) }.getOrDefault(0f) >= 0.5f
+            if (isLink) "" else null
+        } else readClip()
+    }
+    LaunchedEffect(q) {
+        if (q.isEmpty()) { remote = emptyList(); local = emptyList(); return@LaunchedEffect }
+        local = withContext(Dispatchers.IO) { runCatching { HistoryStore.search(q, 4) }.getOrDefault(emptyList()) }
+        if (Prefs.suggestions && !private) { delay(140); remote = Net.suggestions(q) }
+    }
+
+    // Connect to the search engine as soon as the sheet opens, and to a typed address once typing pauses,
+    // so the page starts loading the moment Go is pressed.
+    LaunchedEffect(q, private, completing) {
+        if (private) return@LaunchedEffect
+        if (q.isEmpty()) { dev.latch.browser.browser.Engine.warm(Search.searchUrl("")); return@LaunchedEffect }
+        // An address Latch finished from history is where this is going: no need to wait for a pause.
+        if (completing) { dev.latch.browser.browser.Engine.warm(Search.resolve(value.text)); return@LaunchedEffect }
+        delay(250)
+        dev.latch.browser.browser.Engine.warm(Search.resolve(q))
+    }
+
+    fun go(text: String) {
+        if (text.isBlank()) return
+        Browser.open(text, inNewTab = newTab, private = private)
+        onDone()
+    }
+
+    // Search widget mic: start voice input once the sheet and its keyboard are up.
+    LaunchedEffect(Unit) {
+        if (MainActivity.pendingVoice) {
+            MainActivity.pendingVoice = false
+            delay(150)
+            activity.voice { go(it) }
+        }
+    }
+
+    // ---- Search pill: field · mic · private toggle
+    Surface(shape = CircleShape, color = if (private) cs.tertiaryContainer else cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().height(76.dp)) {
+        Row(Modifier.padding(start = 28.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                if (value.text.isEmpty()) Text(
+                    if (private) "Search privately…" else "Search…",
+                    style = MaterialTheme.typography.headlineSmall, color = cs.onSurfaceVariant,
+                )
+                BasicTextField(
+                    value = value,
+                    onValueChange = { nv ->
+                        // Finish the address from history as it's typed, the way a desktop browser does: the added
+                        // part is selected, so typing on replaces it and Backspace removes it. Only when text was
+                        // just added at the end, and never while the keyboard is still composing a word.
+                        val before = typed
+                        val grew = nv.text.length > before.length && nv.text.startsWith(before) && nv.selection.collapsed && nv.selection.end == nv.text.length
+                        completing = false
+                        value = nv
+                        if (grew && nv.composition == null) HistoryStore.complete(nv.text, pinHosts)?.let { full ->
+                            value = TextFieldValue(full, TextRange(nv.text.length, full.length))
+                            completing = true
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(color = cs.onSurface),
+                    cursorBrush = SolidColor(cs.primary),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search, autoCorrectEnabled = false),
+                    keyboardActions = KeyboardActions(onSearch = { go(value.text) }, onGo = { go(value.text) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search or type an address" },
+                )
+            }
+            if (value.text.isNotEmpty()) IconButton(onClick = { completing = false; value = TextFieldValue("") }) { MIcon(Sym.Close, "Clear") }
+            IconButton(onClick = { activity.voice { go(it) } }) { MIcon(Sym.Mic, "Voice search", Modifier.size(28.dp), tint = cs.onSurfaceVariant) }
+            androidx.compose.material3.IconToggleButton(checked = private, onCheckedChange = { private = it }) {
+                MIcon(Sym.VisibilityOff, "Private", Modifier.size(26.dp), tint = if (private) cs.onTertiaryContainer else cs.onSurfaceVariant)
+            }
+        }
+    }
+
+    if (q.isEmpty()) {
+        if (clip != null) {
+            Spacer(Modifier.height(12.dp))
+            // On Android 12+ the link itself is only read (with the system's paste notice) once it's tapped.
+            SuggestionRow(Sym.ContentPaste, "Open copied link", clip?.takeIf { it.isNotEmpty() }, onClick = {
+                val known = clip.orEmpty()
+                if (known.isNotEmpty()) go(known) else scope.launch { readClip()?.let { go(it) } ?: run { clip = null } }
+            })
+        }
+        Text("Pinned", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, top = 26.dp, bottom = 14.dp))
+        if (Prefs.pins.isEmpty()) {
+            Text("Pin sites from the menu to see them here.", color = cs.onSurfaceVariant, modifier = Modifier.padding(6.dp))
+        } else LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 8.dp)) {
+            items(Prefs.pins, key = { it.url }) { pin ->
+                val host = android.net.Uri.parse(pin.url).host?.removePrefix("www.") ?: pin.url
+                Surface(
+                    shape = RoundedCornerShape(latchCorner(20.dp)), color = cs.surfaceContainerHighest,
+                    modifier = Modifier.size(width = 136.dp, height = 84.dp).combinedClickable(
+                        onClick = { go(pin.url) },
+                        onLongClick = { Prefs.removePin(pin); Browser.host?.snack("Unpinned ${pin.title}") },
+                    ),
+                ) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        Favicon(Net.faviconFor(host), host, 28.dp, container = cs.surfaceContainerLow)
+                        Text(pin.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+    } else {
+        Spacer(Modifier.height(10.dp))
+        val openTabs = Browser.tabs.filter { (it.title.contains(q, true) || it.url.contains(q, true)) && it.id != Browser.currentId && it.private == private }.take(3)
+        // Arc-style pill above the suggestions, on the right. Same rules as before: questions only, never
+        // in private mode, and never for an address.
+        if (!private && q.isNotBlank() && !Search.isUrlLike(q)) {
+            Surface(
+                onClick = { BrowseForMe.start(q); onDone() },
+                shape = CircleShape,
+                color = cs.tertiaryContainer,
+                contentColor = cs.onTertiaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MIcon(Sym.Bolt, null, Modifier.size(18.dp), tint = cs.onTertiaryContainer)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Browse for me",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MIcon(Sym.ArrowForward, null, Modifier.size(18.dp), tint = cs.onTertiaryContainer)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        LazyColumn(Modifier.heightIn(max = 380.dp)) {
+            if (completing) item {
+                SuggestionRow(Sym.Public, Search.resolve(value.text), "Go to site", onClick = { go(value.text) })
+            } else if (Search.isUrlLike(q)) item {
+                SuggestionRow(Sym.Public, Search.resolve(q), "Go to site", onClick = { go(q) })
+            }
+            items(openTabs, key = { "t" + it.id }) { t ->
+                SuggestionRow(Sym.Tab, t.displayTitle, "Switch to tab · ${t.host}", onClick = { Browser.select(t); onDone() })
+            }
+            items(local, key = { "h" + it.url }) { h ->
+                SuggestionRow(Sym.History, h.title.ifBlank { h.url }, h.url, onClick = { go(h.url) })
+            }
+            items(remote, key = { "s$it" }) { s ->
+                SuggestionRow(Sym.Search, s, null, onClick = { go(s) }, onFill = { completing = false; value = TextFieldValue("$s ", TextRange(s.length + 1)) })
+            }
+            if (remote.isEmpty() && !Search.isUrlLike(q)) item {
+                SuggestionRow(Sym.Search, q, "Search with ${Search.engine.name}", onClick = { go(q) })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun SuggestionRow(icon: String, title: String, subtitle: String?, onClick: () -> Unit, onFill: (() -> Unit)? = null) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip24().clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp).background(cs.surfaceContainerHigh, RoundedCornerShape(latchCorner(12.dp))), contentAlignment = Alignment.Center) {
+            MIcon(icon, null, tint = cs.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (onFill != null) IconButton(onClick = onFill) { MIcon(Sym.NorthWest, "Fill", tint = cs.onSurfaceVariant) }
+        else MIcon(Sym.ArrowForward, null, Modifier.padding(end = 10.dp).size(20.dp), tint = cs.onSurfaceVariant)
+    }
+}
+
+private fun Modifier.clip24() = this.then(Modifier.clip(RoundedCornerShape(latchCorner(28.dp))))

@@ -1,4 +1,4 @@
-# Firefox Sync in Ark — implementation handoff
+# Firefox Sync in Latch — implementation handoff
 
 **Status:** sign-in, open tabs, pins and passwords implemented; history migration pending  
 **Owner:** Ali120B (ark-browser-updated)  
@@ -9,44 +9,44 @@ This document is the handoff for the Firefox Sync part of
 maintainer — or an agent working for the maintainer — can finish the feature
 without re-deriving the design.
 
-Sign-in, open tabs, the “Ark Pins” bookmark mapping and the password store are
-implemented in `dev.vis.ark.sync`. History still lives in Ark's own database and
+Sign-in, open tabs, the “Latch Pins” bookmark mapping and the password store are
+implemented in `dev.latch.browser.sync`. History still lives in Latch's own database and
 is the next step (section 7).
 
 For personal testing the build uses Firefox for Android's public OAuth client
 (`fxa.clientId` in `local.properties`, not committed). That is not a legitimate
-client for a public release: Ark still needs its own Mozilla OAuth client
+client for a public release: Latch still needs its own Mozilla OAuth client
 (section 2) before Sync can ship.
 
 ---
 
 ## 1. What “done” means
 
-A user signs in with a Mozilla account in Ark and gets:
+A user signs in with a Mozilla account in Latch and gets:
 
-- **No history sync.** Ark is privacy-focused: browsing history never leaves the
+- **No history sync.** Latch is privacy-focused: browsing history never leaves the
   device and there is no switch to turn it on.
-- **Open tabs** visible in Ark from other devices, and Ark's tabs visible in
+- **Open tabs** visible in Latch from other devices, and Latch's tabs visible in
   Firefox/Zen. Sleeping/unloaded tabs are included and marked as inactive.
-- **Pins** represented as an **“Ark Pins”** bookmark folder, so they appear in
-  Firefox/Zen as bookmarks and come back as pins in Ark.
+- **Pins** represented as an **“Latch Pins”** bookmark folder, so they appear in
+  Firefox/Zen as bookmarks and come back as pins in Latch.
 - **Passwords** synced through Application Services' `logins` component
   (Firefox's `passwords` engine), end-to-end encrypted with the account's
-  scoped key. Ark's existing password manager becomes the local UI over the
+  scoped key. Latch's existing password manager becomes the local UI over the
   synced store.
 - A sync screen with account, last sync, per-engine toggles, sync now, sign out.
 - A “Synced tabs” list (or a section in the tab switcher).
 - Background sync through WorkManager.
 - No private tabs and no Fire-mode data.
 
-Out of scope for the first release: a full bookmarks UI, a custom Ark sync
+Out of scope for the first release: a full bookmarks UI, a custom Latch sync
 server, iOS/desktop.
 
 ---
 
 ## 2. Hard blocker: the Mozilla OAuth client
 
-Firefox's client ID cannot be reused. Ark needs its own Firefox Accounts
+Firefox's client ID cannot be reused. Latch needs its own Firefox Accounts
 (FxA) OAuth client, registered and allowlisted for the **oldsync** scope.
 
 Required values:
@@ -54,12 +54,12 @@ Required values:
 | Value | Notes |
 |---|---|
 | `client_id` | Issued by Mozilla/FxA. Public, but release-specific. |
-| `redirect_uri` | HTTPS URL Ark can intercept. Must be allowlisted for scoped keys. |
+| `redirect_uri` | HTTPS URL Latch can intercept. Must be allowlisted for scoped keys. |
 | scopes | `profile`, `identity.mozilla.com/apps/oldsync` |
 | token server | `https://token.services.mozilla.com` (default; `FxaConfig` can override) |
 
 The redirect URI must be an HTTPS page (or Mozilla-hosted success URL) that
-Ark opens in a tab and intercepts in `NavigationDelegate.onLoadRequest`. A
+Latch opens in a tab and intercepts in `NavigationDelegate.onLoadRequest`. A
 custom scheme is not accepted for scoped keys. No domain is needed if Mozilla
 registers the standard success page,
 `https://accounts.firefox.com/oauth/success/<client_id>` — that is what Firefox
@@ -67,19 +67,19 @@ for Android itself uses.
 
 ### Ready-to-send registration request
 
-> **Application name:** Ark  
+> **Application name:** Latch  
 > **Platform:** Android (Kotlin, GeckoView)  
-> **Company / maintainer:** visiuun (Ark browser)  
+> **Company / maintainer:** visiuun (Latch browser)  
 > **Repository:** https://github.com/visiuun/ark-browser  
 > **Requested scopes:** `profile`, `identity.mozilla.com/apps/oldsync`  
 > **Redirect URI:** `https://<ark-domain>/fxa/redirect`  
-> **Purpose:** Let an Ark user sync their existing Firefox Account history,
-> open tabs and bookmarks between Ark on Android and Firefox/Zen on desktop
+> **Purpose:** Let an Latch user sync their existing Firefox Account history,
+> open tabs and bookmarks between Latch on Android and Firefox/Zen on desktop
 > and other devices, using the standard Firefox Sync protocol and
-> end-to-end encryption. Ark does not operate a sync server and does not
+> end-to-end encryption. Latch does not operate a sync server and does not
 > receive plaintext user data.  
 > **Data handling:** Sync records are end-to-end encrypted by the Firefox
-> Sync protocol. Ark stores the FxA refresh/access tokens encrypted with an
+> Sync protocol. Latch stores the FxA refresh/access tokens encrypted with an
 > Android Keystore key. Tokens are never logged. Sign-out disconnects the
 > device and deletes the local FxA state.  
 > **Privacy policy:** <link>  
@@ -103,10 +103,10 @@ behind `BuildConfig.FXA_CLIENT_ID != ""`.
 Settings › Firefox Sync
         │
         ▼
-FirefoxSync (singleton, dev.vis.ark.sync)
+FirefoxSync (singleton, dev.latch.browser.sync)
   ├── FirefoxAccount (fxaclient)  ── OAuth state machine, scoped keys
   ├── SyncManager (syncmanager)   ── engines, persisted state, backoff
-  ├── PlacesApi (places)          ── history + bookmarks ("Ark Pins")
+  ├── PlacesApi (places)          ── history + bookmarks ("Latch Pins")
   └── TabsStore (tabs)            ── local/remote open tabs
         │
         ▼
@@ -139,7 +139,7 @@ implementation("androidx.work:work-runtime-ktx:2.10.5") // current stable
   `2.4.21`.
 - The AARs pull the **full megazord** native library. Measure the APK delta
   early (`assembleArm64Release`); it is large.
-- Glean/telemetry may be pulled in. Decide whether Ark sends telemetry; if
+- Glean/telemetry may be pulled in. Decide whether Latch sends telemetry; if
   not, verify the components work with Glean uninitialized. If yes, complete
   Mozilla's data review and update the privacy policy.
 - Add UniFFI/JNA keep rules if R8 strips appservices classes.
@@ -157,7 +157,7 @@ Do not ship with an empty client ID; gate the settings row on it.
 
 ## 5. Storage and state
 
-New package `dev.vis.ark.sync`:
+New package `dev.latch.browser.sync`:
 
 ### `FxaStore.kt`
 
@@ -218,14 +218,14 @@ var placesMigrated by Pref("placesMigrated", false)
    main thread, closes the auth tab, shows “Signed in as …”, triggers sync.
 6. If the tab is closed or the flow times out, cancel and clear `SyncAuth`.
 
-Use Ark itself for the FxA page (no WebView/Custom Tabs), so the user's
+Use Latch itself for the FxA page (no WebView/Custom Tabs), so the user's
 password manager and passkeys work during sign-in.
 
 ---
 
 ## 7. History: deliberately not synced
 
-Cancelled by design. Ark keeps its own history database and never uploads it.
+Cancelled by design. Latch keeps its own history database and never uploads it.
 Everything below in this section is kept only as a record of the earlier plan
 and must not be implemented.
 
@@ -296,11 +296,11 @@ Tabs sync is a snapshot, not live push. Sleeping tabs still sync URL/title.
 
 ---
 
-## 9. Pins: an “Ark Pins” bookmark folder
+## 9. Pins: an “Latch Pins” bookmark folder
 
 Firefox Sync has no native pins collection. Use bookmarks:
 
-- Use the `mobile` bookmarks root (or `unfiled`); create **“Ark Pins”** if
+- Use the `mobile` bookmarks root (or `unfiled`); create **“Latch Pins”** if
   missing.
 - Map each `Prefs.Pin` to an `InsertableBookmark` in that folder.
 - Add an optional `guid` to `Pin` (or a `url -> guid` map in `Prefs`) so
@@ -309,9 +309,9 @@ Firefox Sync has no native pins collection. Use bookmarks:
 - After sync: read the folder's direct children, merge into `Prefs.pins`
   (URL + title), avoid duplicates, and do not overwrite a local change made
   while the sync was in flight.
-- Enable the **bookmarks** engine. Ark downloads the full bookmark tree into
-  Places but only surfaces “Ark Pins”; a full bookmarks UI can come later.
-- In Firefox/Zen the pins appear as a normal “Ark Pins” bookmark folder.
+- Enable the **bookmarks** engine. Latch downloads the full bookmark tree into
+  Places but only surfaces “Latch Pins”; a full bookmarks UI can come later.
+- In Firefox/Zen the pins appear as a normal “Latch Pins” bookmark folder.
 - If the folder is missing on other devices, create it on first sync.
 
 This is the only interoperable representation without a custom collection.
@@ -339,7 +339,7 @@ its own SQLite database, encrypted with a key manager backed by the account's
   `checkDecryptability()`; use
   `deleteUndecryptableRecordsForRemoteReplacement()` only when the user
   confirms, because it deletes local records that cannot be decrypted.
-- **Migration from Ark's current `Vault`:** on first sync, read the decrypted
+- **Migration from Latch's current `Vault`:** on first sync, read the decrypted
   logins from `Vault` and `logins.addMany(...)` them. Keep `Vault` as the
   autofill source for one release, or replace `Vault.storage` with a
   `LoginStore`-backed `AutocompleteStorageDelegate`; do not maintain two
@@ -465,7 +465,7 @@ Add `Screen.Sync` and `Screen.SyncedTabs` to `ui/Screens.kt` and `Root.kt`.
    History/address-bar tests; add migration. Keep `history.db` read-only.
 6. **Add `TabsStore` + local tab publishing.** Verify sleeping tabs map to
    `inactive = true` and private/blank tabs are excluded.
-7. **Add the “Ark Pins” bookmark mapping + merge.** Test pin/unpin and a
+7. **Add the “Latch Pins” bookmark mapping + merge.** Test pin/unpin and a
    simulated remote bookmark.
 8. **Add `LoginStore` + password sync.** Create the store with a scoped-key
    `KeyManager`, register it with the sync manager, migrate `Vault` logins once,
@@ -483,14 +483,14 @@ Add `Screen.Sync` and `Screen.SyncedTabs` to `ui/Screens.kt` and `Root.kt`.
 
 File pointers:
 
-- `app/src/main/java/dev/vis/ark/data/HistoryStore.kt` — replace with Places.
-- `app/src/main/java/dev/vis/ark/data/Vault.kt` — current password vault; migrate
+- `app/src/main/java/dev/latch/browser/data/HistoryStore.kt` — replace with Places.
+- `app/src/main/java/dev/latch/browser/data/Vault.kt` — current password vault; migrate
   into `LoginStore` and keep the Keystore pattern for `fxa.bin`.
-- `app/src/main/java/dev/vis/ark/data/SessionStore.kt` — tab state/thumbnails.
-- `app/src/main/java/dev/vis/ark/browser/Browser.kt` — `save()`, `tabs`,
+- `app/src/main/java/dev/latch/browser/data/SessionStore.kt` — tab state/thumbnails.
+- `app/src/main/java/dev/latch/browser/browser/Browser.kt` — `save()`, `tabs`,
   `NavigationDelegate.onLoadRequest`, `Tab.historyUrls()`.
-- `app/src/main/java/dev/vis/ark/ui/Screens.kt` — Settings rows, new screens.
-- `app/src/main/java/dev/vis/ark/ui/Root.kt` — screen routing.
+- `app/src/main/java/dev/latch/browser/ui/Screens.kt` — Settings rows, new screens.
+- `app/src/main/java/dev/latch/browser/ui/Root.kt` — screen routing.
 - `app/src/main/AndroidManifest.xml` — WorkManager needs no receiver; add
   `FOREGROUND_SERVICE` only if a sync service is ever added.
 - `app/build.gradle.kts` — dependencies, BuildConfig fields, R8 keep rules.
@@ -509,14 +509,14 @@ Unit:
 
 Manual/integration:
 
-- Sign in on Ark; device appears in Firefox/Zen “Connected devices.”
+- Sign in on Latch; device appears in Firefox/Zen “Connected devices.”
 - History both directions.
-- Tabs: 3 Ark tabs (one sleeping) appear on Zen, sleeping marked inactive;
-  a Zen tab appears in Ark.
-- Pins: pin on Ark → “Ark Pins” folder in Zen; add a bookmark there → pin in
-  Ark.
-- Passwords: save a login on Ark, sync, verify it appears in Firefox/Zen
-  password manager; change a password on Zen, sync, verify it updates in Ark;
+- Tabs: 3 Latch tabs (one sleeping) appear on Zen, sleeping marked inactive;
+  a Zen tab appears in Latch.
+- Pins: pin on Latch → “Latch Pins” folder in Zen; add a bookmark there → pin in
+  Latch.
+- Passwords: save a login on Latch, sync, verify it appears in Firefox/Zen
+  password manager; change a password on Zen, sync, verify it updates in Latch;
   sign out and verify local logins remain unless “Delete synced data” is used.
 - Sign out: device disappears, no more syncs.
 - Network loss, expired token, server backoff, app kill during sync.

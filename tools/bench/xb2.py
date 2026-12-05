@@ -1,5 +1,5 @@
 """Interleaved A/B page-load benchmark. Usage: python -I xb2.py <label> <rounds> <browser,browser,...> [cold]
-Every round: restart each browser (Ark tabs reset), one warm-up load, then each page once per browser in random
+Every round: restart each browser (Latch tabs reset), one warm-up load, then each page once per browser in random
 order. Optional cold test: per round, each browser killed and opened straight into real.html.
 Reports medians and the mean of per-round differences vs the first browser listed."""
 import json, os, random, statistics, subprocess, sys, time, uuid
@@ -9,9 +9,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BEACONS = os.path.join(HERE, "beacons.jsonl")
 BASE = "http://127.0.0.1:8765/"
 B = {
-    "ark": ("dev.vis.ark", "dev.vis.ark/dev.vis.ark.MainActivity"),
-    "arkbase": ("dev.vis.ark.base", "dev.vis.ark.base/dev.vis.ark.MainActivity"),
-    "arkx": ("dev.vis.ark.x", "dev.vis.ark.x/dev.vis.ark.MainActivity"),
+    "latch": ("dev.latch.browser", "dev.latch.browser/dev.latch.browser.MainActivity"),
+    "latchbase": ("dev.latch.browser.base", "dev.latch.browser.base/dev.latch.browser.MainActivity"),
+    "latchx": ("dev.latch.browser.x", "dev.latch.browser.x/dev.latch.browser.MainActivity"),
     "firefox": ("org.mozilla.firefox", "org.mozilla.firefox/org.mozilla.fenix.IntentReceiverActivity"),
     "chrome": ("com.android.chrome", "com.android.chrome/com.google.android.apps.chrome.IntentDispatcher"),
 }
@@ -41,8 +41,8 @@ def beacon(rid, timeout):
 def reset(br):
     pkg = B[br][0]
     sh("am", "force-stop", pkg)
-    if br.startswith("ark"):
-        sh("sh", "-c", f"sed -i '/<string name=\"tabs\">/,/<.string>/d' /data/data/{pkg}/shared_prefs/ark.xml; rm -f /data/data/{pkg}/files/tabs.json; rm -rf /data/data/{pkg}/files/session")
+    if br.startswith("latch"):
+        sh("sh", "-c", f"sed -i '/<string name=\"tabs\">/,/<.string>/d' /data/data/{pkg}/shared_prefs/latch.xml; rm -f /data/data/{pkg}/files/tabs.json; rm -rf /data/data/{pkg}/files/session")
 
 
 def load(br, page, timeout=40):

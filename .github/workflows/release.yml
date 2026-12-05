@@ -48,29 +48,42 @@ jobs:
             echo "APK_PATH=app/build/outputs/apk/arm64/debug/app-arm64-debug.apk" >> "$GITHUB_ENV"
             exit 0
           fi
-          mkdir -p "$HOME/.ark-signing"
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$HOME/.ark-signing/ark.jks"
+          mkdir -p "$HOME/.latch-signing"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$HOME/.latch-signing/latch.jks"
           printf 'new.store=%s\nnew.alias=%s\nnew.pass=%s\n' \
-            "$HOME/.ark-signing/ark.jks" "$KEY_ALIAS" "${KEY_PASSWORD:-$STORE_PASSWORD}" \
-            > "$HOME/.ark-signing/signing.properties"
+            "$HOME/.latch-signing/latch.jks" "$KEY_ALIAS" "${KEY_PASSWORD:-$STORE_PASSWORD}" \
+            > "$HOME/.latch-signing/signing.properties"
           echo "BUILD_TASK=assembleArm64Release" >> "$GITHUB_ENV"
           echo "APK_PATH=app/build/outputs/apk/arm64/release/app-arm64-release.apk" >> "$GITHUB_ENV"
 
       - name: Build APK
         run: |
           ./gradlew --no-daemon "$BUILD_TASK"
-          cp "$APK_PATH" "ark-${GITHUB_REF_NAME}-arm64.apk"
-          ls -l "ark-${GITHUB_REF_NAME}-arm64.apk"
+          cp "$APK_PATH" "latch-${GITHUB_REF_NAME}-arm64.apk"
+          ls -l "latch-${GITHUB_REF_NAME}-arm64.apk"
+          # Small machine-readable sidecar: the updater compares versionCode, not just the tag,
+          # so a rebuilt tag still reaches people who already have that versionName.
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          BADGING=$("$BT/aapt" dump badging "latch-${GITHUB_REF_NAME}-arm64.apk")
+          VERSION_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+          VERSION_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
+          if [ -z "$VERSION_CODE" ]; then VERSION_CODE=$(grep -m1 'versionCode = ' app/build.gradle.kts | grep -oE '[0-9]+'); fi
+          if [ -z "$VERSION_NAME" ]; then VERSION_NAME=$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/[^\"]*"\([^\"]*\)".*/\1/'); fi
+          printf '{"versionName":"%s","versionCode":%s,"apk":"%s"}\n' \
+            "$VERSION_NAME" "$VERSION_CODE" "latch-${GITHUB_REF_NAME}-arm64.apk" > latch-update.json
+          cat latch-update.json
 
       - name: Write release notes
         run: |
           git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > release-notes.md 2>/dev/null || true
-          if [ ! -s release-notes.md ]; then echo "Ark $GITHUB_REF_NAME" > release-notes.md; fi
+          if [ ! -s release-notes.md ]; then echo "Latch $GITHUB_REF_NAME" > release-notes.md; fi
 
-      - name: Draft release
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          draft: true
-          name: Ark ${{ github.ref_name }}
+          draft: false
+          name: Latch ${{ github.ref_name }}
           body_path: release-notes.md
-          files: ark-*.apk
+          files: |
+            latch-*.apk
+            latch-update.json

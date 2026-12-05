@@ -9,5 +9,5 @@ dependencyResolutionManagement {
         maven("https://maven.mozilla.org/maven2/")
     }
 }
-rootProject.name = "Ark"
+rootProject.name = "Latch"
 include(":app")
