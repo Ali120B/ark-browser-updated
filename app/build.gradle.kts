@@ -5,9 +5,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Release signing lives outside the repo: ~/.ark-signing/signing.properties (or the file named by
-// ARK_SIGNING) points at the keystore and password (new.store / new.alias / new.pass). Without it, release
-// builds come out unsigned and debug builds use the normal Android debug key.
+// Release signing lives outside the repo: ~/.latch-signing/signing.properties (or the file named by
+// LATCH_SIGNING / ARK_SIGNING) points at the keystore and password (new.store / new.alias / new.pass).
+// Without it, release builds come out unsigned and debug builds use the normal Android debug key.
 //
 // Releases are signed with the new key ONLY, with no rotation lineage. 1.6.0 shipped a v3 rotation
 // (old key -> new key), but then Android reports the original, leaked key as the app's identity
@@ -17,8 +17,15 @@ plugins {
 // new-key-only update and drop the old key from their history; phones still on 1.5.x or older must
 // install 1.6.0 first (or reinstall).
 val signing = Properties().apply {
-    val f = file(System.getenv("ARK_SIGNING") ?: "${System.getProperty("user.home")}/.ark-signing/signing.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
+    val home = System.getProperty("user.home")
+    val candidates = listOfNotNull(
+        System.getenv("LATCH_SIGNING"),
+        System.getenv("ARK_SIGNING"),
+        "$home/.latch-signing/signing.properties",
+        "$home/.ark-signing/signing.properties",
+    )
+    val f = candidates.map { file(it) }.firstOrNull { it.exists() }
+    if (f != null) f.inputStream().use { load(it) }
 }
 val hasSigning = signing.getProperty("new.store") != null
 
